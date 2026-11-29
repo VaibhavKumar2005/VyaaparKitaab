@@ -335,3 +335,75 @@ def test_redos_adversarial_inputs_finish_in_linear_time():
     assert _parse_multiline_bank_pdf_rows(["2026-11-15 " + "1" * 25_000 + "!"]) == []
     elapsed = time.perf_counter() - t0
     assert elapsed < 1.5, f"Potential ReDoS regression: adversarial batch took {elapsed:.2f}s"
+
+
+@pytest.mark.anyio
+async def test_final_hardening_patch_cors_jwt_email_cookie_path_and_logout_revocation():
+    """
+    Verifies final live-operation hardening:
+    1. CORSMiddleware allows PATCH preflight requests.
+    2. Access JWT embeds the user's `email` claim.
+    3. Refresh cookie sets Path=/api/v1/auth so POST /auth/logout receives and revokes it in PostgreSQL.
+    4. SPA fallback never hijacks /api/* 404 misses with HTML.
+    """
+    from app.cores.config import settings
+    from app.models.refresh_token import RefreshToken
+    from jose import jwt
+
+    await engine.dispose()
+    await reset_rate_limits_async()
+    email = f"hardening_{uuid4().hex[:8]}@beta.in"
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        preflight = await client.options(
+            f"/api/v1/invoices/{uuid4()}/status",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "PATCH",
+                "Access-Control-Request-Headers": "Authorization, Content-Type",
+            },
+        )
+        assert preflight.status_code == 200
+        allow_methods = preflight.headers.get("access-control-allow-methods", "")
+        assert "PATCH" in allow_methods
+
+        reg_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPassword!123",
+                "full_name": "Hardening Owner",
+                "role": "STORE_OWNER",
+            },
+        )
+        assert reg_res.status_code == 200, reg_res.text
+        decoded = jwt.decode(reg_res.json()["access_token"], settings.SECRET_KEY, algorithms=["HS256"])
+        assert decoded.get("email") == email
+
+        raw_set_cookie = reg_res.headers.get("set-cookie", "")
+        assert "Path=/api/v1/auth;" in raw_set_cookie or raw_set_cookie.endswith("Path=/api/v1/auth")
+        assert "Path=/api/v1/auth/refresh" not in raw_set_cookie
+
+        refresh_cookie = reg_res.cookies.get("refresh")
+        assert refresh_cookie
+
+        logout_res = await client.post("/api/v1/auth/logout", cookies={"refresh": refresh_cookie})
+        assert logout_res.status_code == 200
+
+        import hashlib
+
+        tok_hash = hashlib.sha256(refresh_cookie.encode("utf-8")).hexdigest()
+        async with SessionLocal() as db:
+            stored = (
+                await db.execute(select(RefreshToken).where(RefreshToken.token_hash == tok_hash))
+            ).scalar_one()
+            assert stored.revoked is True
+
+        reused_refresh = await client.post("/api/v1/auth/refresh", cookies={"refresh": refresh_cookie})
+        assert reused_refresh.status_code == 401
+
+        api_miss = await client.get("/api/v1/nonexistent-endpoint-check")
+        assert api_miss.status_code == 404
+        assert "application/json" in api_miss.headers.get("content-type", "")
+
+    await engine.dispose()

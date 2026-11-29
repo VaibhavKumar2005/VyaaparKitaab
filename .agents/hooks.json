@@ -1,0 +1,16 @@
+{
+  "vyaapar-ruff-gate": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/ruff_post_edit.sh",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

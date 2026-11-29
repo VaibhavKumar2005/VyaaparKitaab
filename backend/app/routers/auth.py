@@ -27,6 +27,7 @@ from app.services.otp import check_otp_code, dispatch_otp
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
+REFRESH_COOKIE_PATH = "/api/v1/auth"
 
 
 @router.post("/register", response_model=TokenResponse)
@@ -58,7 +59,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     await db.commit()
     await db.refresh(user)
     # create refresh token and set as httpOnly cookie
-    access = create_access_token(str(user.id), user.role)
+    access = create_access_token(str(user.id), user.role, email=user.email)
     raw_refresh = generate_refresh_token()
     await store_refresh_token(db, str(user.id), raw_refresh)
     res = TokenResponse(access_token=access)
@@ -70,7 +71,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
         httponly=True,
         secure=secure,
         samesite="lax",
-        path="/api/v1/auth/refresh",
+        path=REFRESH_COOKIE_PATH,
         max_age=60 * 60 * 24 * 30,
     )
     return response
@@ -85,7 +86,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    access = create_access_token(str(user.id), user.role)
+    access = create_access_token(str(user.id), user.role, email=user.email)
     raw_refresh = generate_refresh_token()
     await store_refresh_token(db, str(user.id), raw_refresh)
     res = TokenResponse(access_token=access)
@@ -97,7 +98,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
         httponly=True,
         secure=secure,
         samesite="lax",
-        path="/api/v1/auth/refresh",
+        path=REFRESH_COOKIE_PATH,
         max_age=60 * 60 * 24 * 30,
     )
     return response
@@ -173,7 +174,7 @@ async def refresh_token(request: Request, db: AsyncSession = Depends(get_db)):
     user = user_result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
-    access = create_access_token(data["user_id"], user.role)
+    access = create_access_token(data["user_id"], user.role, email=user.email)
     # set rotated refresh token cookie
     response = TokenResponse(access_token=access)
     resp = Response(content=response.model_dump_json(), media_type="application/json")
@@ -184,7 +185,7 @@ async def refresh_token(request: Request, db: AsyncSession = Depends(get_db)):
         httponly=True,
         secure=secure,
         samesite="lax",
-        path="/api/v1/auth/refresh",
+        path=REFRESH_COOKIE_PATH,
         max_age=60 * 60 * 24 * 30,
     )
     return resp
@@ -203,7 +204,7 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)):
             await db.commit()
     # clear cookie
     res = JSONResponse(content={"message": "logged out"})
-    res.delete_cookie("refresh", path="/api/v1/auth/refresh")
+    res.delete_cookie("refresh", path=REFRESH_COOKIE_PATH)
     return res
 
 
@@ -316,7 +317,7 @@ async def customer_otp_login(payload: CustomerOtpLoginRequest, db: AsyncSession 
         await db.commit()
         await db.refresh(user)
 
-    access = create_access_token(str(user.id), user.role)
+    access = create_access_token(str(user.id), user.role, email=user.email)
     raw_refresh = generate_refresh_token()
     await store_refresh_token(db, str(user.id), raw_refresh)
     res = TokenResponse(access_token=access)
@@ -328,7 +329,7 @@ async def customer_otp_login(payload: CustomerOtpLoginRequest, db: AsyncSession 
         httponly=True,
         secure=secure,
         samesite="lax",
-        path="/api/v1/auth/refresh",
+        path=REFRESH_COOKIE_PATH,
         max_age=60 * 60 * 24 * 30,
     )
     return response

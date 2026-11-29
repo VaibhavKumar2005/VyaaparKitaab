@@ -1,6 +1,6 @@
 import { getAccessToken, setAccessToken } from './tokenStore';
 
-const API_BASE = import.meta.env.VITE_API_URL
+export const API_BASE = import.meta.env.VITE_API_URL
   ? String(import.meta.env.VITE_API_URL).replace(/\/$/, '')
   : '';
 
@@ -71,7 +71,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const response = await fetch(`${API_BASE}/api/v1${path}`, {
     ...options,
     headers,
-    credentials: options.credentials ?? 'same-origin',
+    credentials: options.credentials ?? 'include',
   });
 
   if (response.status === 401) {
@@ -81,7 +81,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       const retry = await fetch(`${API_BASE}/api/v1${path}`, {
         ...options,
         headers: retryHeaders,
-        credentials: options.credentials ?? 'same-origin',
+        credentials: options.credentials ?? 'include',
       });
       if (!retry.ok) throw new Error(await readApiErrorMessage(retry));
       return retry.json() as Promise<T>;

@@ -39,6 +39,7 @@ import {
   downloadSampleStatementPdf,
 } from '../hooks/useBankingIncome';
 import { isDemoMode } from '../mock/mockStore';
+import { API_BASE } from '../lib/api';
 import { usePaymentGatewayStatus } from '../hooks/usePayments';
 import { usePaymentStream } from '../hooks/usePaymentStream';
 import { formatINR, formatINRPrecise } from '../lib/format';
@@ -141,8 +142,9 @@ export function BankingIncomeExplorer() {
       return;
     }
     try {
-      const res = await fetch('/api/v1/auth/otp/send', {
+      const res = await fetch(`${API_BASE}/api/v1/auth/otp/send`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: boundTarget,
@@ -175,8 +177,9 @@ export function BankingIncomeExplorer() {
     }
     const boundTarget = aaEmail.trim() || aaPhone.trim();
     try {
-      const verifyRes = await fetch('/api/v1/auth/otp/verify', {
+      const verifyRes = await fetch(`${API_BASE}/api/v1/auth/otp/verify`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: boundTarget,

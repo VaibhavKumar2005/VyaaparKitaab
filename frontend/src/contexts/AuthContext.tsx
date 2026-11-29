@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { apiFetch } from '../lib/api';
+import { API_BASE, apiFetch } from '../lib/api';
 import { getAccessToken, setAccessToken, clearAccessToken } from '../lib/tokenStore';
 import { isDemoMode, setDemoMode } from '../mock/mockStore';
 
@@ -52,12 +52,15 @@ const DEMO_CUSTOMER: AuthUser = {
 
 function decodeToken(token: string): AuthUser | null {
   try {
-    const payload = JSON.parse(atob(token.split('.')[1] ?? '')) as { sub?: string; role?: string };
+    const rawSegment = token.split('.')[1] ?? '';
+    const base64 = rawSegment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const payload = JSON.parse(atob(padded)) as { sub?: string; role?: string; email?: string };
     if (!payload.sub) {
       return null;
     }
     return {
-      email: payload.sub,
+      email: payload.email ?? payload.sub,
       role: (payload.role as AuthUser['role']) ?? 'STORE_OWNER',
     };
   } catch {
@@ -148,14 +151,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearAccessToken();
         setTokenState(null);
         setDemoMode(false);
-        fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+        fetch(`${API_BASE}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
       },
       enableDemo: () => {
+        clearAccessToken();
+        setTokenState(null);
         setDemoMode(true);
         setDemoActive(true);
         setUser(DEMO_STORE_OWNER);
       },
       enableCustomerDemo: () => {
+        clearAccessToken();
+        setTokenState(null);
         setDemoMode(true);
         setDemoActive(true);
         setUser(DEMO_CUSTOMER);

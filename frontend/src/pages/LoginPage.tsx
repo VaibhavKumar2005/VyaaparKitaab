@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Store, Smartphone, ShieldCheck, CheckCircle2, ArrowRight, Mail } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { API_BASE } from '../lib/api';
 import { loginSchema, LoginValues } from '../schemas/auth';
 
 const inputClass =
@@ -27,7 +28,7 @@ export function LoginPage() {
   const [smtpConfigured, setSmtpConfigured] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/auth/otp/status')
+    fetch(`${API_BASE}/api/v1/auth/otp/status`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) {
@@ -66,8 +67,9 @@ export function LoginPage() {
     setIsSendingOtp(true);
     setOtpValue(''); // Never auto-fill; user enters the 6-digit code manually
     try {
-      const res = await fetch('/api/v1/auth/otp/send', {
+      const res = await fetch(`${API_BASE}/api/v1/auth/otp/send`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: boundTarget,
@@ -180,9 +182,13 @@ export function LoginPage() {
                 try {
                   await login('demo@vyapaarkitaab.in', 'Password123!');
                   navigate('/app/dashboard');
-                } catch {
-                  enableDemo();
-                  navigate('/app/dashboard');
+                } catch (err) {
+                  setError('root', {
+                    message:
+                      err instanceof Error
+                        ? `${err.message} — use "Launch Mock Demo Mode" below for offline sandbox testing.`
+                        : 'Unable to reach live backend.',
+                  });
                 }
               }}
               className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md bg-navy px-3 py-2 text-xs font-semibold text-white hover:bg-navy-dark transition-colors"
