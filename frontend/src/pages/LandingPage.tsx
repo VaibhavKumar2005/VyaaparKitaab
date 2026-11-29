@@ -1,51 +1,60 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Building2,
   CheckCircle2,
-  FileSpreadsheet,
+  MessageSquareText,
+  PlayCircle,
   QrCode,
   Receipt,
   ShieldCheck,
   Smartphone,
-  Sparkles,
-  Upload,
+  TrendingUp,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 
 const capabilities = [
   {
     icon: Receipt,
-    title: 'GST Invoicing & GSTR-1 Export',
-    body: 'Create 0%, 5%, 12%, 18%, or 28% GST invoices with live CGST/SGST splits, stock deduction, and 1-click GSTR-1 JSON export.',
+    title: 'GST Billing & Export',
+    body: 'Create 0%, 5%, 12%, 18%, or 28% GST invoices with automatic CGST/SGST splits, instant stock deduction, and 1-click GSTR-1 CSV export.',
   },
   {
     icon: QrCode,
-    title: 'Dynamic NPCI UPI QR & Razorpay',
-    body: 'Every invoice generates a scannable UPI QR wired to your store VPA plus optional Razorpay Checkout & webhook settlement.',
+    title: 'Instant UPI QR Collection',
+    body: 'Every bill generates a scannable UPI QR linked directly to your store UPI ID, with optional online checkout and instant settlement alerts.',
   },
   {
-    icon: Upload,
-    title: 'Real Bank, GPay & PhonePe Sync',
-    body: 'Import SBI, HDFC, ICICI, Axis CSV/TSV/PDFs (including password-locked PDFs), Google Takeout HTML, or stream live alerts via UPI Bridge.',
+    icon: MessageSquareText,
+    title: 'Zero-Password Bank & UPI SMS Tracking',
+    body: 'Streamline HDFC, SBI, ICICI, Axis, Kotak, and UPI transaction alerts without sharing bank passwords—account numbers and balances are scrubbed automatically.',
   },
   {
     icon: CheckCircle2,
-    title: '1-Click Udhaar Auto-Reconciliation',
-    body: 'Incoming real UPI/bank credits are matched against open customer invoices so you can settle Udhaar ledgers without double-counting.',
+    title: '1-Click Udhaar Reconciliation',
+    body: 'Match incoming UPI and bank credits against unpaid customer invoices automatically so Udhaar balances settle cleanly without double-counting.',
   },
   {
     icon: Smartphone,
-    title: 'Two-Sided Customer Passbook & OCR',
-    body: 'Verified customers automatically receive store bills in /portal/bills and scan external receipts/PDFs with in-memory Tesseract OCR.',
+    title: 'Private Customer Passbook & Receipt OCR',
+    body: 'Customers receive verified digital store bills automatically and can scan printed or handwritten Hindi and English receipts into organized spending categories.',
   },
   {
-    icon: Sparkles,
-    title: 'Unified Ledger & Ask AI Assistant',
-    body: 'Query spending, discounts saved, low-stock restock risks, and 7-day revenue forecasts across your real PostgreSQL ledger.',
+    icon: TrendingUp,
+    title: 'Cashflow Forecasting & Stock Alerts',
+    body: 'Track daily inflows and outflows with 14- and 30-day cashflow projections, unusual spending spike detection, and low-stock reorder alerts.',
   },
 ];
 
 export function LandingPage() {
+  const { enableDemo } = useAuth();
+  const navigate = useNavigate();
+
+  const handleExploreDemo = () => {
+    enableDemo();
+    navigate('/app/dashboard');
+  };
+
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="border-b border-rule bg-canvas-raised/80 backdrop-blur-xs">
@@ -64,7 +73,7 @@ export function LandingPage() {
               to="/register"
               className="rounded-md bg-navy px-4 py-2 font-semibold text-white hover:bg-navy-dark"
             >
-              Create Live Account
+              Start Live Account
             </Link>
           </nav>
         </div>
@@ -74,39 +83,33 @@ export function LandingPage() {
         <section className="mx-auto max-w-6xl px-4 pb-16 pt-12 sm:px-6 sm:pt-18">
           <div className="inline-flex items-center gap-2 rounded-full border border-rule bg-canvas-raised px-3 py-1 text-xs font-semibold text-navy">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            <span>Zero Bank Passwords • Fernet Encrypted PII • Multi-Tenant PostgreSQL</span>
+            <span>Zero Bank Passwords • Encrypted Customer Records • Isolated Tenant Ledgers</span>
           </div>
           <h1 className="mt-5 max-w-4xl font-display text-4xl font-bold leading-tight sm:text-6xl">
             One live financial notebook for Indian stores, UPI payments, and customer passbooks.
           </h1>
           <p className="mt-5 max-w-2xl text-base sm:text-lg text-ink-soft">
-            Issue GST bills with scannable UPI QRs, import your real bank/GPay/PhonePe statements,
-            reconcile incoming credits against open Udhaar automatically, and give every customer a verified digital passbook.
+            Issue GST bills with instant UPI QR collection, streamline bank and UPI SMS alerts safely,
+            reconcile incoming credits against open Udhaar in one click, and forecast cashflow ahead of time.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               to="/register"
-              className="inline-flex items-center gap-2 rounded-md bg-navy px-5 py-3 text-sm font-semibold text-white hover:bg-navy-dark"
+              className="inline-flex items-center gap-2 rounded-md bg-navy px-5 py-3 text-sm font-semibold text-white hover:bg-navy-dark transition-colors"
             >
               <Building2 className="h-4 w-4" />
-              <span>Open Your Live Store Account</span>
+              <span>Start Live Account</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 rounded-md border border-navy/30 bg-canvas-raised px-5 py-3 text-sm font-semibold text-navy hover:bg-navy-tint"
+            <button
+              type="button"
+              onClick={handleExploreDemo}
+              className="inline-flex items-center gap-2 rounded-md border border-navy/30 bg-canvas-raised px-5 py-3 text-sm font-semibold text-navy hover:bg-navy-tint transition-colors"
             >
-              <Smartphone className="h-4 w-4" />
-              <span>Customer Passbook / Merchant Sign In</span>
-            </Link>
-            <Link
-              to="/app/dashboard"
-              className="inline-flex items-center gap-1.5 px-3 py-3 text-xs font-semibold text-ink-soft hover:text-navy hover:underline"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              <span>Or preview sample store sandbox</span>
-            </Link>
+              <PlayCircle className="h-4 w-4" />
+              <span>Explore Interactive Demo</span>
+            </button>
           </div>
         </section>
 
@@ -127,7 +130,7 @@ export function LandingPage() {
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-8 text-xs text-ink-faint sm:px-6">
         <span>© 2026 VyaparKitaab — Built for Indian MSMEs &amp; Everyday UPI Tracking</span>
-        <span>FastAPI • PostgreSQL • React • RBI AA Ready</span>
+        <span>GST Billing • UPI QR • Zero-Password Bank SMS • Cashflow Forecasting</span>
       </footer>
     </div>
   );

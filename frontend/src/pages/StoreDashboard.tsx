@@ -15,23 +15,30 @@ import { BankingIncomeExplorer } from '../components/BankingIncomeExplorer';
 import { CashflowTimeSeriesPanel } from '../components/CashflowTimeSeriesPanel';
 import { PaymentBreakdownChart } from '../components/PaymentBreakdownChart';
 import { ReceiptOcrModal } from '../components/ReceiptOcrModal';
+import { StoreOnboardingCard } from '../components/StoreOnboardingCard';
 import { UnifiedCategoryPanel } from '../components/UnifiedCategoryPanel';
+import { UpiAutoSyncModal } from '../components/UpiAutoSyncModal';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
 import { StatusPill, paymentState } from '../components/StatusPill';
+import { useAuth } from '../contexts/AuthContext';
 import { useAiForecast, useStoreDashboard } from '../hooks/useDashboard';
 import { useInvoices } from '../hooks/useInvoices';
+import { useUnifiedTransactions } from '../hooks/useUnifiedLedger';
 import { useBusinesses, useProducts } from '../hooks/useBusinessData';
 import { formatDate, formatINR, formatINRPrecise } from '../lib/format';
 
 type DashboardTab = 'overview' | 'unified' | 'statements' | 'ai_forecast' | 'all';
 
 export function StoreDashboard() {
+  const { isDemo } = useAuth();
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [showOcrModal, setShowOcrModal] = useState(false);
+  const [showSmsScrubber, setShowSmsScrubber] = useState(false);
   const { data: businesses } = useBusinesses();
   const dash = useStoreDashboard();
   const inv = useInvoices();
+  const unified = useUnifiedTransactions({ view: 'all' });
   const prod = useProducts();
   const ai = useAiForecast();
 
@@ -79,8 +86,23 @@ export function StoreDashboard() {
     .sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at))
     .slice(0, 8);
 
+  const showOnboarding =
+    !isDemo &&
+    !inv.isLoading &&
+    !unified.isLoading &&
+    !unified.isError &&
+    unified.data !== undefined &&
+    invoices.length === 0 &&
+    unified.data.total_count === 0;
+
   return (
     <div className="space-y-8">
+      {showOnboarding && (
+        <StoreOnboardingCard
+          onOpenSmsScrubber={() => setShowSmsScrubber(true)}
+          onOpenStatements={() => setActiveTab('statements')}
+        />
+      )}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">Store Financial Dashboard</h1>
@@ -490,6 +512,10 @@ export function StoreDashboard() {
         open={showOcrModal}
         businessId={businesses?.[0]?.id}
         onClose={() => setShowOcrModal(false)}
+      />
+      <UpiAutoSyncModal
+        open={showSmsScrubber}
+        onClose={() => setShowSmsScrubber(false)}
       />
     </div>
   );

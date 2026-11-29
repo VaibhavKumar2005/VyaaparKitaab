@@ -45,7 +45,9 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: 'demo@vyapaarkitaab.in', password: 'Password123!' },
+    defaultValues: import.meta.env.DEV
+      ? { email: 'demo@vyapaarkitaab.in', password: 'Password123!' }
+      : { email: '', password: '' },
   });
 
   const onBusinessSubmit = async (values: LoginValues) => {

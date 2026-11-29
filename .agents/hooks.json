@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./hooks/ruff_post_edit.sh",
+            "command": "./.agents/hooks/ruff_post_edit.sh",
             "timeout": 15
           }
         ]

@@ -102,7 +102,9 @@ export function InvoiceList() {
         />
       </div>
 
-      <TransactionTable rows={rows} />
+      <div className="overflow-x-auto">
+        <TransactionTable rows={rows} />
+      </div>
     </div>
   );
 }
