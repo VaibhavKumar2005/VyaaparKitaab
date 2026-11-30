@@ -728,6 +728,10 @@ export function useImportSmsMessages() {
     onSuccess: (_res, vars) => {
       if (!vars.dry_run) {
         queryClient.invalidateQueries({ queryKey: ['personal_spending'] });
+        queryClient.invalidateQueries({ queryKey: ['personal_spending_analytics'] });
+        queryClient.invalidateQueries({ queryKey: ['payments_to_others_summary'] });
+        queryClient.invalidateQueries({ queryKey: ['transaction_graph'] });
+        queryClient.invalidateQueries({ queryKey: ['store_drilldown'] });
         queryClient.invalidateQueries({ queryKey: ['banking_income_stream'] });
         queryClient.invalidateQueries({ queryKey: ['banking_income_graph'] });
         queryClient.invalidateQueries({ queryKey: ['unified_transactions'] });
@@ -1014,6 +1018,10 @@ export function useTestUpiBridgeIngest() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['upi_bridge_config'] });
       queryClient.invalidateQueries({ queryKey: ['personal_spending'] });
+      queryClient.invalidateQueries({ queryKey: ['personal_spending_analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['payments_to_others_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['transaction_graph'] });
+      queryClient.invalidateQueries({ queryKey: ['store_drilldown'] });
       queryClient.invalidateQueries({ queryKey: ['banking_income_stream'] });
       queryClient.invalidateQueries({ queryKey: ['banking_income_graph'] });
       queryClient.invalidateQueries({ queryKey: ['unified_transactions'] });

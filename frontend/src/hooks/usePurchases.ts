@@ -684,10 +684,12 @@ export function useCreatePersonalPurchase() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['personal_spending_analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['personal_spending'] });
       queryClient.invalidateQueries({ queryKey: ['transaction_graph'] });
       queryClient.invalidateQueries({ queryKey: ['payments_to_others_summary'] });
       queryClient.invalidateQueries({ queryKey: ['store_drilldown'] });
       queryClient.invalidateQueries({ queryKey: ['unified_transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['cashflow_timeseries'] });
     },
   });
 }
@@ -706,10 +708,12 @@ export function useDeletePersonalPurchase() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['personal_spending_analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['personal_spending'] });
       queryClient.invalidateQueries({ queryKey: ['transaction_graph'] });
       queryClient.invalidateQueries({ queryKey: ['payments_to_others_summary'] });
       queryClient.invalidateQueries({ queryKey: ['store_drilldown'] });
       queryClient.invalidateQueries({ queryKey: ['unified_transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['cashflow_timeseries'] });
     },
   });
 }

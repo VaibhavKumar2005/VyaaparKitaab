@@ -22,13 +22,14 @@ import {
   useUpiBridgeConfig,
 } from '../hooks/useBankingIncome';
 
+export type BridgeTab = 'sms_paste' | 'android' | 'gmail' | 'ios' | 'takeout';
+
 export interface UpiAutoSyncModalProps {
   open: boolean;
+  initialTab?: BridgeTab;
   onClose: () => void;
   onSynced?: (summary: string) => void;
 }
-
-type BridgeTab = 'sms_paste' | 'android' | 'gmail' | 'ios' | 'takeout';
 
 const SAMPLE_BANK_SMS_BATCH = [
   'AD-HDFCBK: Sent Rs.485.50 From HDFC Bank A/C *4821 To SWIGGY On 22/11/26 Ref 432610011223. Avl Bal: Rs 45,200.00',
@@ -38,13 +39,18 @@ const SAMPLE_BANK_SMS_BATCH = [
   'AD-HDFCBK: 849201 is your OTP for Rs 5,000 txn. Do not share OTP with anyone.',
 ].join('\n\n');
 
-export function UpiAutoSyncModal({ open, onClose, onSynced }: UpiAutoSyncModalProps) {
+export function UpiAutoSyncModal({
+  open,
+  initialTab = 'sms_paste',
+  onClose,
+  onSynced,
+}: UpiAutoSyncModalProps) {
   const { data: config, isLoading } = useUpiBridgeConfig(open);
   const rotateMutation = useRotateUpiBridgeToken();
   const testIngestMutation = useTestUpiBridgeIngest();
   const smsImportMutation = useImportSmsMessages();
 
-  const [activeTab, setActiveTab] = useState<BridgeTab>('sms_paste');
+  const [activeTab, setActiveTab] = useState<BridgeTab>(initialTab);
   const [smsDraft, setSmsDraft] = useState('');
   const [smsPreview, setSmsPreview] = useState<SmsBatchImportResult | null>(null);
   const [revealToken, setRevealToken] = useState(false);
@@ -53,12 +59,13 @@ export function UpiAutoSyncModal({ open, onClose, onSynced }: UpiAutoSyncModalPr
 
   useEffect(() => {
     if (!open) return;
+    setActiveTab(initialTab);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, initialTab, onClose]);
 
   if (!open) return null;
 
