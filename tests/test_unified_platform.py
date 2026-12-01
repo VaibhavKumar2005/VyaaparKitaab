@@ -213,7 +213,8 @@ async def test_unified_store_to_customer_flow_notifications_otp_and_assistant() 
             )
             assert purch_res.status_code == 201
 
-            csv_content = "Date,Narration,Debit,Credit,TxnID\n2026-11-10,UPI/DR/77112233/SWIGGY/HDFC/swiggy@okhdfcbank,350.00,,SWG77112233\n"
+            csv_date = datetime.now(UTC).date().isoformat()
+            csv_content = f"Date,Narration,Debit,Credit,TxnID\n{csv_date},UPI/DR/77112233/SWIGGY/HDFC/swiggy@okhdfcbank,350.00,,SWG77112233\n"
             imp_res = await client.post(
                 "/api/v1/banking/import-statement",
                 json={"filename": "gpay.csv", "content": csv_content},

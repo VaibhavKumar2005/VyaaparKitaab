@@ -28,6 +28,37 @@ from app.services.otp import check_otp_code, dispatch_otp
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 REFRESH_COOKIE_PATH = "/api/v1/auth"
+REFRESH_COOKIE_MAX_AGE = 60 * 60 * 24 * 30
+
+
+def _refresh_cookie_security() -> tuple[bool, str]:
+    """Return (secure, samesite) flags supporting HTTPS cross-site cookies in production."""
+    secure = settings.ENV.lower() != "development"
+    samesite = "none" if secure else "lax"
+    return secure, samesite
+
+
+def _set_refresh_cookie(response: Response, raw_refresh: str) -> None:
+    secure, samesite = _refresh_cookie_security()
+    response.set_cookie(
+        key="refresh",
+        value=raw_refresh,
+        httponly=True,
+        secure=secure,
+        samesite=samesite,
+        path=REFRESH_COOKIE_PATH,
+        max_age=REFRESH_COOKIE_MAX_AGE,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    secure, samesite = _refresh_cookie_security()
+    response.delete_cookie(
+        "refresh",
+        path=REFRESH_COOKIE_PATH,
+        secure=secure,
+        samesite=samesite,
+    )
 
 
 @router.post("/register", response_model=TokenResponse)
@@ -64,16 +95,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     await store_refresh_token(db, str(user.id), raw_refresh)
     res = TokenResponse(access_token=access)
     response = Response(content=res.model_dump_json(), media_type="application/json")
-    secure = settings.ENV.lower() != "development"
-    response.set_cookie(
-        key="refresh",
-        value=raw_refresh,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path=REFRESH_COOKIE_PATH,
-        max_age=60 * 60 * 24 * 30,
-    )
+    _set_refresh_cookie(response, raw_refresh)
     return response
 
 
@@ -91,16 +113,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     await store_refresh_token(db, str(user.id), raw_refresh)
     res = TokenResponse(access_token=access)
     response = Response(content=res.model_dump_json(), media_type="application/json")
-    secure = settings.ENV.lower() != "development"
-    response.set_cookie(
-        key="refresh",
-        value=raw_refresh,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path=REFRESH_COOKIE_PATH,
-        max_age=60 * 60 * 24 * 30,
-    )
+    _set_refresh_cookie(response, raw_refresh)
     return response
 
 
@@ -178,16 +191,7 @@ async def refresh_token(request: Request, db: AsyncSession = Depends(get_db)):
     # set rotated refresh token cookie
     response = TokenResponse(access_token=access)
     resp = Response(content=response.model_dump_json(), media_type="application/json")
-    secure = settings.ENV.lower() != "development"
-    resp.set_cookie(
-        key="refresh",
-        value=data["raw"],
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path=REFRESH_COOKIE_PATH,
-        max_age=60 * 60 * 24 * 30,
-    )
+    _set_refresh_cookie(resp, data["raw"])
     return resp
 
 
@@ -204,7 +208,7 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)):
             await db.commit()
     # clear cookie
     res = JSONResponse(content={"message": "logged out"})
-    res.delete_cookie("refresh", path=REFRESH_COOKIE_PATH)
+    _clear_refresh_cookie(res)
     return res
 
 
@@ -322,16 +326,7 @@ async def customer_otp_login(payload: CustomerOtpLoginRequest, db: AsyncSession 
     await store_refresh_token(db, str(user.id), raw_refresh)
     res = TokenResponse(access_token=access)
     response = Response(content=res.model_dump_json(), media_type="application/json")
-    secure = settings.ENV.lower() != "development"
-    response.set_cookie(
-        key="refresh",
-        value=raw_refresh,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path=REFRESH_COOKIE_PATH,
-        max_age=60 * 60 * 24 * 30,
-    )
+    _set_refresh_cookie(response, raw_refresh)
     return response
 
 

@@ -407,3 +407,73 @@ async def test_final_hardening_patch_cors_jwt_email_cookie_path_and_logout_revoc
         assert "application/json" in api_miss.headers.get("content-type", "")
 
     await engine.dispose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("env_value", "expected_samesite", "expect_secure"),
+    [
+        ("development", "samesite=lax", False),
+        ("production", "samesite=none", True),
+    ],
+)
+async def test_refresh_cookie_samesite_and_secure_flags_by_env(
+    monkeypatch: pytest.MonkeyPatch,
+    env_value: str,
+    expected_samesite: str,
+    expect_secure: bool,
+):
+    """Verifies refresh cookie uses SameSite=Lax in dev and SameSite=None; Secure in production."""
+    from app.cores.config import settings
+
+    await engine.dispose()
+    await reset_rate_limits_async()
+    monkeypatch.setattr(settings, "ENV", env_value)
+
+    email = f"cookie_{env_value}_{uuid4().hex[:8]}@beta.in"
+    password = "StrongPassword!123"
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        reg_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": password,
+                "full_name": "Cookie Policy User",
+                "role": "STORE_OWNER",
+            },
+        )
+        assert reg_res.status_code == 200, reg_res.text
+        reg_cookie_hdr = reg_res.headers.get("set-cookie", "").lower()
+        assert expected_samesite in reg_cookie_hdr
+        assert "httponly" in reg_cookie_hdr
+        assert "path=/api/v1/auth" in reg_cookie_hdr
+        assert ("secure" in reg_cookie_hdr) is expect_secure
+
+        login_res = await client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": password},
+        )
+        assert login_res.status_code == 200, login_res.text
+        login_cookie_hdr = login_res.headers.get("set-cookie", "").lower()
+        assert expected_samesite in login_cookie_hdr
+        assert ("secure" in login_cookie_hdr) is expect_secure
+
+        refresh_tok = login_res.cookies.get("refresh")
+        assert refresh_tok
+        refresh_res = await client.post("/api/v1/auth/refresh", cookies={"refresh": refresh_tok})
+        assert refresh_res.status_code == 200, refresh_res.text
+        refresh_cookie_hdr = refresh_res.headers.get("set-cookie", "").lower()
+        assert expected_samesite in refresh_cookie_hdr
+        assert ("secure" in refresh_cookie_hdr) is expect_secure
+
+        rotated_tok = refresh_res.cookies.get("refresh")
+        assert rotated_tok
+        logout_res = await client.post("/api/v1/auth/logout", cookies={"refresh": rotated_tok})
+        assert logout_res.status_code == 200, logout_res.text
+        logout_cookie_hdr = logout_res.headers.get("set-cookie", "").lower()
+        assert expected_samesite in logout_cookie_hdr
+        assert "path=/api/v1/auth" in logout_cookie_hdr
+        assert ("secure" in logout_cookie_hdr) is expect_secure
+
+    await engine.dispose()

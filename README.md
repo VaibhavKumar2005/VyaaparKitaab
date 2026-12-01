@@ -8,7 +8,7 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15%2B%20%7C%20FORCE%20RLS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Tests](https://img.shields.io/badge/Tests-93%20Pytest%20%2B%2028%20E2E-16A34A)](#-testing--verification)
+[![Tests](https://img.shields.io/badge/Tests-97%20Pytest%20%2B%2028%20E2E-16A34A)](#-testing--verification)
 [![License](https://img.shields.io/badge/License-MIT-blue)](#license)
 
 ---
@@ -263,7 +263,7 @@ All endpoints are prefixed with `/api/v1`. Full interactive OpenAPI docs are ser
 
 ## 🧪 Testing & Verification
 
-VyaparKitaab ships with automated lint, typechecking, migration roundtrip checks, **93 backend pytest tests** (including live PostgreSQL non-superuser `FORCE RLS` isolation probes and cross-tenant leak probes), and a **28-check full-stack live E2E runner**.
+VyaparKitaab ships with automated lint, typechecking, migration roundtrip checks, **97 backend pytest tests across 17 modules** (including live PostgreSQL non-superuser `FORCE RLS` isolation probes and cross-tenant leak probes), and a **28-check full-stack live E2E runner**.
 
 ```bash
 # 1. Python static analysis & security linting
@@ -275,7 +275,7 @@ cd frontend && npm run build && cd ..
 # 3. Database migration roundtrip (0001 -> 0015 -> 0014 -> 0015)
 (cd backend && ../.venv/bin/alembic upgrade head && ../.venv/bin/alembic downgrade -1 && ../.venv/bin/alembic upgrade head)
 
-# 4. Full backend pytest suite (93 tests: Auth, RLS, Privacy Leak Probe, SMS Parser, Time-Series, Payments, OCR, Reconciliation)
+# 4. Full backend pytest suite (97 tests: Auth, RLS, Privacy Leak Probe, SMS Parser, Time-Series, Payments, OCR, Reconciliation)
 ENV=testing PYTHONPATH=backend .venv/bin/pytest -q
 
 # 5. Full-stack live E2E verification (boots Postgres + FastAPI + Vite and runs 28 live HTTP checks)
@@ -304,6 +304,10 @@ export TF_VAR_secret_key="$(openssl rand -hex 32)"
 bash scripts/deploy_azure.sh
 ```
 
+After provisioning, enforce `FORCE ROW LEVEL SECURITY` with a non-superuser role:
+1. Run [`database/create_app_role.sql`](database/create_app_role.sql) as your PostgreSQL admin and set a strong password for `vyaapar_app`.
+2. Update the Key Vault `database-url` secret to connect as `vyaapar_app` (`NOSUPERUSER NOBYPASSRLS`) and restart the API container revision.
+
 ---
 
 ## 📂 Project Structure
@@ -321,18 +325,19 @@ VyaaparKitaab/
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/            # BankingIncomeExplorer, UpiAutoSyncModal, CashflowTimeSeriesPanel, ReceiptOcrModal, LiveBankFeed, etc.
+│   │   ├── components/            # BankingIncomeExplorer, UpiAutoSyncModal, CashflowTimeSeriesPanel, ReceiptOcrModal, LiveBankFeed, customer/, etc.
 │   │   ├── hooks/                 # React Query hooks (useDashboard, useBankingIncome, useInvoices, usePayments, usePurchases, usePaymentStream)
 │   │   ├── pages/                 # LandingPage, LoginPage, RegisterPage, StoreDashboard, CustomerDashboard, InvoiceList/Form/Detail, etc.
 │   │   └── lib/                   # API client, token store, INR formatting, category taxonomy
 │   └── package.json
 ├── AI/                            # Offline forecasting experiment pipeline & Colab training notebook
+├── database/                      # create_app_role.sql (non-superuser FORCE RLS role) & rls_policies.sql
 ├── docker/                        # Backend production Dockerfile (bundles tesseract-ocr & poppler-utils)
 ├── docs/                          # Wireframes & architecture documentation
 ├── infra/                         # Azure Terraform bootstrap & infrastructure definitions
 ├── report_screenshots/            # Verified UI & API documentation screenshots
 ├── scripts/                       # run_e2e.sh, e2e_live_check.py, run_live_stack.sh, check_live_readiness.py, deploy_azure.sh
-├── tests/                         # 15 pytest modules (93 tests covering security, RLS, SMS, time-series, payments, OCR)
+├── tests/                         # 17 pytest modules (97 tests covering security, RLS, SMS, time-series, payments, OCR)
 ├── docker-compose.yml             # Local full-stack Docker Compose
 ├── render.yaml                    # Render 1-click full-stack Blueprint
 └── .env.example                   # Documented environment template
@@ -362,7 +367,7 @@ VyaaparKitaab/
 - [x] Docker + Docker Compose full-stack setup
 - [x] Render Blueprint (`render.yaml`) & Azure IaC deployment (`infra/terraform`, `scripts/deploy_azure.sh`)
 - [x] Cross-replica PostgreSQL `LISTEN`/`NOTIFY` SSE event bus & optional Sentry monitoring
-- [x] Automated 93-test pytest suite + 28-check live E2E verification
+- [x] Automated 97-test pytest suite + 28-check live E2E verification
 
 ### Phase 4 — Next Milestones
 - [ ] Native Android companion app with on-device SMS filtering
