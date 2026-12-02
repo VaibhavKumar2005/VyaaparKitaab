@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2, Receipt, Save } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, Receipt, Save, PackagePlus } from 'lucide-react';
 import { useBusinesses, useCustomers, useProducts } from '../hooks/useBusinessData';
+import { QuickAddCustomerBox, QuickAddProductBox } from '../components/InlineBillingQuickAdd';
 import { useCreateInvoice } from '../hooks/useInvoices';
 import { addMockInvoice, isDemoMode } from '../mock/mockStore';
 import { useQueryClient } from '@tanstack/react-query';
@@ -42,6 +43,7 @@ export function InvoiceForm() {
   const [invoiceStatus, setInvoiceStatus] = useState<'CONFIRMED' | 'DRAFT'>('CONFIRMED');
   const [gstRate, setGstRate] = useState<number>(0.05);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [showQuickProduct, setShowQuickProduct] = useState(false);
 
   const [items, setItems] = useState<LineItem[]>(() =>
     demo
@@ -256,6 +258,14 @@ export function InvoiceForm() {
                 </option>
               ))}
             </select>
+            <QuickAddCustomerBox
+              businessId={businesses?.[0]?.id}
+              disabled={demo}
+              onCreated={(c) => {
+                setCustomerId(c.id);
+                setCustomCustomerName(c.name);
+              }}
+            />
           </div>
 
           {/* Payment Method */}
@@ -283,7 +293,7 @@ export function InvoiceForm() {
             <input
               value={customCustomerName}
               onChange={(e) => setCustomCustomerName(e.target.value)}
-              placeholder="e.g. Ramesh Kumar or 9820011223"
+              placeholder="Enter customer name or 10-digit mobile"
               className="mt-1.5 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-navy"
             />
           </div>
@@ -291,27 +301,61 @@ export function InvoiceForm() {
 
         {/* Line Items Section */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
               Line Items
             </h3>
-            <button
-              type="button"
-              onClick={handleAddItem}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-navy hover:underline"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add another item
-            </button>
+            <div className="flex items-center gap-3">
+              {!demo && businesses?.[0]?.id && (
+                <button
+                  type="button"
+                  onClick={() => setShowQuickProduct((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-navy hover:underline"
+                >
+                  <PackagePlus className="h-3.5 w-3.5" /> Quick-add product
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleAddItem}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-navy hover:underline"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add another item
+              </button>
+            </div>
           </div>
+
+          <QuickAddProductBox
+            businessId={businesses?.[0]?.id}
+            disabled={demo}
+            open={showQuickProduct}
+            onToggleOpen={setShowQuickProduct}
+            onCreated={(prod) => {
+              const rate = invoiceType === 'SALE' ? prod.selling_price : (prod.cost_price ?? prod.selling_price * 0.8);
+              setItems((curr) => [
+                ...curr,
+                { productId: prod.id, productName: prod.name, quantity: 1, unitPrice: rate, discount: 0 },
+              ]);
+            }}
+          />
 
           <div className="space-y-3">
             {!demo && (products?.length ?? 0) === 0 ? (
-              <div className="rounded-md border border-dashed border-rule bg-canvas-sunk p-4 text-xs text-ink-soft">
-                Your store catalog has no products yet.{' '}
-                <Link to="/app/products" className="font-semibold text-navy hover:underline">
-                  Add products in Inventory Stock
-                </Link>{' '}
-                before issuing a bill.
+              <div className="rounded-md border border-dashed border-rule bg-canvas-sunk p-4 text-xs text-ink-soft flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Your store catalog has no products yet. Add a product inline or open{' '}
+                  <Link to="/app/products" className="font-semibold text-navy hover:underline">
+                    Inventory Stock
+                  </Link>
+                  .
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickProduct(true)}
+                  className="inline-flex items-center gap-1 rounded bg-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-dark"
+                >
+                  <PackagePlus className="h-3.5 w-3.5" /> Add Product Now
+                </button>
               </div>
             ) : (
               items.map((item, index) => {

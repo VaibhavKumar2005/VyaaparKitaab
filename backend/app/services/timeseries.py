@@ -27,7 +27,7 @@ from app.models.unified_transaction import UnifiedTransaction
 from app.models.user import User
 from app.services.forecasting import _compute_mae_rmse, _holt_linear_forecast, _sma_forecast
 from app.services.ml_models import train_and_compare_sklearn_forecasters
-from app.services.unified_ledger import _unified_access_clause, backfill_user_unified_ledger
+from app.services.unified_ledger import _unified_access_clause, backfill_user_unified_ledger, effective_direction
 
 _WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -183,9 +183,8 @@ async def build_cashflow_timeseries(
         source_totals[bucket] += amt
         source_counts[bucket] += 1
 
-        # Store sales linked to a customer have direction=DEBIT (from consumer view) & side=BOTH
-        is_store_view = (view or "all").lower() == "store"
-        if r.direction == "CREDIT" or (is_store_view and r.source_type == "store_sale"):
+        eff_dir = effective_direction(r.direction, r.source_type, view)
+        if eff_dir == "CREDIT":
             inflow_dec[key] += amt
         else:
             outflow_dec[key] += amt

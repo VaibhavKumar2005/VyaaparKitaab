@@ -164,7 +164,7 @@ export function LoginPage() {
 
       {/* 1. BUSINESS LOGIN TAB (Store Owner with KYC credentials) */}
       {activeTab === 'BUSINESS' ? (
-        <div className="mt-5 space-y-4">
+        <div key="business-login" className="mt-5 space-y-4">
           <div className="rounded-lg border border-rule bg-canvas-raised p-4 text-xs space-y-2">
             <div className="flex items-center justify-between font-semibold text-navy">
               <span className="flex items-center gap-1.5">
@@ -213,10 +213,10 @@ export function LoginPage() {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit(onBusinessSubmit)} className="space-y-4" noValidate>
+          <form key="bus-form" onSubmit={handleSubmit(onBusinessSubmit)} className="space-y-4" noValidate>
             <div>
               <label htmlFor="email" className="text-sm font-medium">Business Email or Phone</label>
-              <input {...register('email')} id="email" type="email" autoComplete="email" placeholder="owner@shop.com" className={inputClass} />
+              <input {...register('email')} id="email" type="email" autoComplete="email" placeholder="you@example.com" className={inputClass} />
               {errors.email ? <p className="mt-1 text-xs text-due">{errors.email.message}</p> : null}
             </div>
             <div>
@@ -238,7 +238,7 @@ export function LoginPage() {
         </div>
       ) : (
         /* 2. CUSTOMER LOGIN TAB (Universal Indian Phone + OTP Login) */
-        <div className="mt-5 space-y-4">
+        <div key="customer-login" className="mt-5 space-y-4">
           <div className="rounded-lg border border-rule bg-canvas-raised p-4 text-xs space-y-2">
             <div className="flex items-center justify-between font-semibold text-navy">
               <span className="flex items-center gap-1.5">
@@ -265,7 +265,7 @@ export function LoginPage() {
             </button>
           </div>
 
-          <form onSubmit={handleVerifyCustomerOtp} className="space-y-4">
+          <form key="cust-form" onSubmit={handleVerifyCustomerOtp} className="space-y-4">
             <div>
               <label htmlFor="phone" className="text-sm font-medium">Customer Mobile Number</label>
               <div className="mt-1.5 flex gap-2">
@@ -281,7 +281,7 @@ export function LoginPage() {
                     setCustomerPhone(e.target.value);
                     setOtpSent(false);
                   }}
-                  placeholder="9876543210"
+                  placeholder="10-digit mobile number"
                   className="w-full rounded-md border border-rule bg-canvas-raised px-3.5 py-2.5 text-sm outline-none focus:border-navy"
                 />
               </div>
@@ -305,7 +305,7 @@ export function LoginPage() {
                   setCustomerEmail(e.target.value);
                   setOtpSent(false);
                 }}
-                placeholder="yourname@gmail.com (optional — binds OTP to this email)"
+                placeholder="you@example.com (optional — binds OTP to this email)"
                 className={inputClass}
               />
             </div>

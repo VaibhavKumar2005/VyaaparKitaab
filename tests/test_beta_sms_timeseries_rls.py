@@ -477,3 +477,109 @@ async def test_refresh_cookie_samesite_and_secure_flags_by_env(
         assert ("secure" in logout_cookie_hdr) is expect_secure
 
     await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_presignup_store_sale_counts_as_customer_outflow_and_debit():
+    """
+    When a merchant creates a linked store invoice before the customer account exists,
+    once the customer logs in, `view=customer` unified ledger and cashflow timeseries
+    must count that bill as `DEBIT` / `total_outflow` (never consumer `Inflow`).
+    """
+    from app.models.business import Business, Customer, Product
+    from app.services.encryption import blind_email, blind_phone
+
+    await engine.dispose()
+    cust_phone = f"93{uuid4().int % 10**8:08d}"
+    cust_email = f"presignup_{uuid4().hex[:6]}@beta.in"
+
+    owner = User(
+        id=uuid4(),
+        email=f"owner_{uuid4().hex[:6]}@beta.in",
+        hashed_password="hash",
+        role="STORE_OWNER",
+    )
+    async with SessionLocal() as db:
+        db.add(owner)
+        await db.flush()
+        biz = Business(id=uuid4(), owner_id=owner.id, name="PreSignup Kirana Store")
+        db.add(biz)
+        await db.flush()
+        prod = Product(id=uuid4(), business_id=biz.id, name="Organic Rice", selling_price=Decimal("300.00"), stock_qty=10)
+        cust_rec = Customer(
+            id=uuid4(),
+            business_id=biz.id,
+            name="Future Buyer",
+            phone=cust_phone,
+            phone_hash=blind_phone(cust_phone),
+            email=cust_email,
+            email_hash=blind_email(cust_email),
+        )
+        db.add_all([prod, cust_rec])
+        await db.commit()
+
+    transport = httpx.ASGITransport(app=app)
+    app.dependency_overrides[get_current_user] = lambda: owner
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            inv_res = await client.post(
+                "/api/v1/invoices",
+                json={
+                    "invoice_number": f"PRE-{uuid4().hex[:6]}",
+                    "business_id": str(biz.id),
+                    "customer_id": str(cust_rec.id),
+                    "type": "SALE",
+                    "status": "CONFIRMED",
+                    "payment_method": "UPI",
+                    "items": [{"product_id": str(prod.id), "quantity": 2, "unit_price": 300.0}],
+                },
+            )
+            assert inv_res.status_code == 200, inv_res.text
+            inv_id = inv_res.json()["id"]
+            expected_total = float(inv_res.json()["total_amount"])
+
+            # Now customer account appears AFTER store invoice was already created
+            later_customer = User(
+                id=uuid4(),
+                email=cust_email,
+                phone=cust_phone,
+                email_verified=True,
+                phone_verified=True,
+                hashed_password="hash",
+                role="CUSTOMER",
+            )
+            async with SessionLocal() as db:
+                db.add(later_customer)
+                await db.commit()
+
+            app.dependency_overrides[get_current_user] = lambda: later_customer
+            uni = (await client.get("/api/v1/transactions/unified?view=customer")).json()
+            assert uni["total_count"] == 1
+            assert uni["total_debits"] == pytest.approx(expected_total)
+            assert uni["total_credits"] == 0.0
+            assert uni["items"][0]["direction"] == "DEBIT"
+
+            ts = (await client.get("/api/v1/ai/cashflow-timeseries?lookback_days=30&horizon_days=14&view=customer")).json()
+            assert ts["summary"]["total_outflow"] == pytest.approx(expected_total)
+            assert ts["summary"]["total_inflow"] == 0.0
+
+            analytics = (await client.get("/api/v1/purchases/analytics")).json()
+            assert analytics["today_cost"] == pytest.approx(expected_total)
+            assert any(m["marketplace"] == "PreSignup Kirana Store" for m in analytics["marketplace_breakdown"])
+
+            # Mark store invoice settled and verify payee summary + store drilldown reflect it
+            app.dependency_overrides[get_current_user] = lambda: owner
+            paid_res = await client.patch(f"/api/v1/invoices/{inv_id}/status?status=PAID")
+            assert paid_res.status_code == 200, paid_res.text
+
+            app.dependency_overrides[get_current_user] = lambda: later_customer
+            payees = (await client.get("/api/v1/purchases/payments-to-others")).json()
+            assert payees["total_paid_to_others"] == pytest.approx(expected_total)
+            assert any(p["payee_name"] == "PreSignup Kirana Store" for p in payees["payee_summary"])
+
+            drill = (await client.get("/api/v1/purchases/store-drilldown?store=PreSignup%20Kirana%20Store")).json()
+            assert drill["selected_store"] == "PreSignup Kirana Store"
+            assert drill["total_spent"] == pytest.approx(expected_total)
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+        await engine.dispose()

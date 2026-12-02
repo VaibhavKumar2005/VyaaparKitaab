@@ -106,7 +106,7 @@ export function StoreSettingsModal({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Nisha Electronics"
+                  placeholder="Registered store or trade name"
                   className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
                 />
               </div>
@@ -116,7 +116,7 @@ export function StoreSettingsModal({
                   value={gstin}
                   maxLength={15}
                   onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                  placeholder="27AABCN1234E1Z5"
+                  placeholder="15-character GSTIN"
                   className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm font-mono uppercase outline-none focus:border-navy"
                 />
               </div>
@@ -127,7 +127,7 @@ export function StoreSettingsModal({
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Shop 12, Main Market, Pune"
+                placeholder="Shop address, city, and state"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
               />
             </div>
@@ -139,7 +139,7 @@ export function StoreSettingsModal({
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="9876543210"
+                  placeholder="10-digit store phone number"
                   className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
                 />
               </div>
@@ -151,7 +151,7 @@ export function StoreSettingsModal({
                 <input
                   value={upiVpa}
                   onChange={(e) => setUpiVpa(e.target.value)}
-                  placeholder="myshop@okaxis"
+                  placeholder="yourname@upi"
                   className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm font-mono outline-none focus:border-navy"
                 />
               </div>

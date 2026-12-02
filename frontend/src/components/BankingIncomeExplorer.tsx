@@ -979,7 +979,7 @@ export function BankingIncomeExplorer() {
                   maxLength={10}
                   value={aaPhone}
                   onChange={(e) => setAaPhone(e.target.value)}
-                  placeholder="9876543210"
+                  placeholder="10-digit mobile number"
                   className="mt-1 w-full rounded border border-rule bg-canvas px-3 py-2 text-xs"
                 />
               </div>
@@ -1000,7 +1000,7 @@ export function BankingIncomeExplorer() {
                     type="text"
                     value={aaCustomVua}
                     onChange={(e) => setAaCustomVua(e.target.value)}
-                    placeholder="9876543210@phonepe"
+                    placeholder="yourname@upi"
                     className="mt-1.5 w-full rounded border border-rule bg-canvas px-3 py-2 text-xs font-mono"
                   />
                 )}
@@ -1011,7 +1011,7 @@ export function BankingIncomeExplorer() {
                   type="email"
                   value={aaEmail}
                   onChange={(e) => setAaEmail(e.target.value)}
-                  placeholder="yourname@gmail.com"
+                  placeholder="you@example.com"
                   className="mt-1 w-full rounded border border-rule bg-canvas px-3 py-2 text-xs"
                 />
               </div>

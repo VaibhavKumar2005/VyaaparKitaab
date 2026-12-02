@@ -25,11 +25,12 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.business import Business, Customer
+from app.models.banking_consent import BankTransaction
+from app.models.business import Business
 from app.models.purchase import PersonalPurchase
 from app.models.transaction import Invoice
 from app.models.user import User
-from app.services.encryption import blind_email, blind_phone
+from app.services.customer_link import linked_customer_ids
 
 
 def train_and_compare_sklearn_forecasters(
@@ -224,6 +225,176 @@ def detect_payment_anomalies(tx_records: list[dict[str, Any]]) -> list[dict[str,
     return anomalies[:5]
 
 
+_KNOWN_MARKETPLACES = {"amazon", "flipkart", "myntra", "blinkit", "swiggy", "zomato", "meesho", "zepto", "bigbasket"}
+
+
+async def _collect_outgoing_records(
+    db: AsyncSession,
+    user: User,
+) -> list[dict[str, Any]]:
+    """
+    Collect normalized outgoing payment records across PersonalPurchases,
+    DEBIT BankTransactions (SMS/statement/UPI bridge), supplier PURCHASE invoices,
+    and settled linked retail SALE invoices.
+    """
+    now = datetime.now(UTC)
+
+    purchases_res = await db.execute(
+        select(PersonalPurchase)
+        .where(PersonalPurchase.user_id == user.id)
+        .order_by(PersonalPurchase.purchased_at.asc(), PersonalPurchase.created_at.asc())
+    )
+    purchases = list(purchases_res.scalars().all())
+
+    bank_debits_res = await db.execute(
+        select(BankTransaction)
+        .where(BankTransaction.user_id == user.id, BankTransaction.type == "DEBIT")
+        .order_by(BankTransaction.timestamp.asc())
+    )
+    bank_debits = list(bank_debits_res.scalars().all())
+
+    owned_businesses = select(Business.id).where(Business.owner_id == user.id)
+    supplier_invoices = list(
+        (
+            await db.execute(
+                select(Invoice)
+                .where(
+                    Invoice.business_id.in_(owned_businesses),
+                    Invoice.type == "PURCHASE",
+                    Invoice.status.in_(["CONFIRMED", "PAID"]),
+                )
+                .order_by(Invoice.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    cust_ids = linked_customer_ids(user)
+    retail_invoices = list(
+        (
+            await db.execute(
+                select(Invoice)
+                .where(
+                    Invoice.type == "SALE",
+                    Invoice.paid_amount > 0,
+                    (Invoice.customer_id == user.id) | (Invoice.customer_id.in_(cust_ids)),
+                )
+                .order_by(Invoice.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    retail_biz_ids = {inv.business_id for inv in retail_invoices if inv.business_id}
+    biz_name_map: dict[Any, str] = {}
+    if retail_biz_ids:
+        biz_rows = (await db.execute(select(Business.id, Business.name).where(Business.id.in_(retail_biz_ids)))).all()
+        biz_name_map = {bid: bname for bid, bname in biz_rows if bname}
+
+    records: list[dict[str, Any]] = []
+
+    def _rec(
+        *,
+        rec_id: str,
+        payee: str,
+        payee_type: str,
+        amount: float,
+        dt: datetime,
+        channel: str,
+        category: str,
+        order_id: str,
+        note: str,
+    ) -> None:
+        dt_utc = dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+        records.append(
+            {
+                "id": rec_id,
+                "payee_name": payee,
+                "store_name": payee,
+                "payee_type": payee_type,
+                "store_type": payee_type,
+                "amount": amount,
+                "paid_at": dt_utc.isoformat(),
+                "date_str": dt_utc.date().isoformat(),
+                "date": dt_utc.date().isoformat(),
+                "channel": channel,
+                "payment_method": channel,
+                "category": category,
+                "order_id": order_id,
+                "note": note,
+                "items_note": note,
+                "recency_days": max(0.0, (now - dt_utc).total_seconds() / 86400.0),
+            }
+        )
+
+    for p in purchases:
+        mkt_clean = p.marketplace.strip()
+        p_type = "Marketplace / App" if mkt_clean.lower() in _KNOWN_MARKETPLACES else "Direct UPI / Person / Merchant"
+        _rec(
+            rec_id=str(p.id),
+            payee=mkt_clean,
+            payee_type=p_type,
+            amount=float(p.amount),
+            dt=p.purchased_at,
+            channel=(p.payment_method or "UPI (Google Pay)").strip(),
+            category=p.category or "Shopping",
+            order_id=p.order_id,
+            note=p.items_note or f"Order #{p.order_id}",
+        )
+
+    for b in bank_debits:
+        cp_clean = (b.counterparty or "UPI / Bank Payee").strip() or "UPI / Bank Payee"
+        p_type = "Marketplace / App" if cp_clean.lower() in _KNOWN_MARKETPLACES else "Bank / UPI Transfer"
+        _rec(
+            rec_id=f"bank-{b.id}",
+            payee=cp_clean,
+            payee_type=p_type,
+            amount=float(b.amount),
+            dt=b.timestamp,
+            channel=(b.app or b.mode or "UPI").strip(),
+            category=b.category or "Other",
+            order_id=b.txn_id,
+            note=b.narration or f"Txn #{b.txn_id}",
+        )
+
+    for inv in supplier_invoices:
+        paid_val = float(inv.paid_amount) if float(inv.paid_amount) > 0 else float(inv.total_amount)
+        if paid_val <= 0:
+            continue
+        _rec(
+            rec_id=str(inv.id),
+            payee="Wholesale Supplier / Distributor",
+            payee_type="Wholesale Supplier",
+            amount=paid_val,
+            dt=inv.created_at,
+            channel=inv.payment_method or "UPI",
+            category="Inventory Restock",
+            order_id=inv.invoice_number,
+            note=f"Supplier Bill #{inv.invoice_number}",
+        )
+
+    for r_inv in retail_invoices:
+        paid_val = float(r_inv.paid_amount)
+        if paid_val <= 0:
+            continue
+        store_label = biz_name_map.get(r_inv.business_id, "Kirana & Retail Store Bills")
+        _rec(
+            rec_id=str(r_inv.id),
+            payee=store_label,
+            payee_type="Retail Store",
+            amount=paid_val,
+            dt=r_inv.created_at,
+            channel=r_inv.payment_method or "UPI",
+            category="Food & Groceries",
+            order_id=r_inv.invoice_number,
+            note=f"Bill #{r_inv.invoice_number}",
+        )
+
+    return records
+
+
 async def summarize_payments_made_to_others(
     db: AsyncSession,
     user: User,
@@ -231,111 +402,14 @@ async def summarize_payments_made_to_others(
     """
     Aggregates and summarizes ALL payments made by the authenticated user to others:
       1. Personal / Marketplace / Direct UPI payments (`personal_purchases`)
-      2. Supplier / Wholesale purchase payments (`invoices` where type == 'PURCHASE')
-      3. Retail store bill payments (`invoices` where type == 'SALE' paid by this customer)
+      2. Bank / SMS / Statement debits (`bank_transactions`)
+      3. Supplier / Wholesale purchase payments (`invoices` where type == 'PURCHASE')
+      4. Retail store bill settlements (`invoices` where type == 'SALE' paid by this customer)
     Runs `pandas` aggregation, `scikit-learn` KMeans payee clustering, `IsolationForest`
     anomaly detection, and `Ridge`/`RandomForest` 30-day outflow regression.
     """
     now = datetime.now(UTC)
-
-    # 1. Personal / Marketplace / Peer UPI purchases
-    p_res = await db.execute(
-        select(PersonalPurchase)
-        .where(PersonalPurchase.user_id == user.id)
-        .order_by(PersonalPurchase.purchased_at.desc())
-    )
-    purchases = list(p_res.scalars().all())
-
-    # 2. Store Owner Wholesale Supplier PURCHASE invoices (if user owns a business)
-    owned_businesses = select(Business.id).where(Business.owner_id == user.id)
-    sup_inv_res = await db.execute(
-        select(Invoice).where(
-            Invoice.business_id.in_(owned_businesses),
-            Invoice.type == "PURCHASE",
-            Invoice.status.in_(["CONFIRMED", "PAID"]),
-        )
-    )
-    supplier_invoices = list(sup_inv_res.scalars().all())
-
-    # 3. Customer retail bill settlements (if user is a customer paying a store)
-    p_hash = blind_phone(user.phone)
-    e_hash = blind_email(user.email)
-    cust_conds = [Customer.phone == user.phone, Customer.email == user.email]
-    if p_hash:
-        cust_conds.append(Customer.phone_hash == p_hash)
-    if e_hash:
-        cust_conds.append(Customer.email_hash == e_hash)
-
-    from sqlalchemy import or_
-
-    cust_ids = select(Customer.id).where(or_(*cust_conds))
-    retail_inv_res = await db.execute(
-        select(Invoice).where(
-            Invoice.type == "SALE",
-            Invoice.paid_amount > 0,
-            (Invoice.customer_id == user.id) | (Invoice.customer_id.in_(cust_ids)),
-        )
-    )
-    retail_invoices = list(retail_inv_res.scalars().all())
-
-    unified_tx: list[dict[str, Any]] = []
-    known_marketplaces = {"amazon", "flipkart", "blinkit", "myntra", "zepto", "instamart", "swiggy", "zomato"}
-
-    for p in purchases:
-        p_dt = p.purchased_at.astimezone(UTC) if p.purchased_at.tzinfo else p.purchased_at.replace(tzinfo=UTC)
-        mkt_clean = p.marketplace.strip()
-        p_type = "Marketplace / App" if mkt_clean.lower() in known_marketplaces else "Direct UPI / Person / Merchant"
-        unified_tx.append(
-            {
-                "payee_name": mkt_clean,
-                "payee_type": p_type,
-                "amount": float(p.amount),
-                "paid_at": p_dt.isoformat(),
-                "date_str": p_dt.date().isoformat(),
-                "channel": (p.payment_method or "UPI (Google Pay)").strip(),
-                "category": p.category or "Shopping",
-                "note": p.items_note or f"Order #{p.order_id}",
-                "recency_days": max(0.0, (now - p_dt).total_seconds() / 86400.0),
-            }
-        )
-
-    for inv in supplier_invoices:
-        paid_val = float(inv.paid_amount) if float(inv.paid_amount) > 0 else float(inv.total_amount)
-        if paid_val <= 0:
-            continue
-        i_dt = inv.created_at.astimezone(UTC) if inv.created_at.tzinfo else inv.created_at.replace(tzinfo=UTC)
-        unified_tx.append(
-            {
-                "payee_name": "Wholesale Supplier / Distributor",
-                "payee_type": "Wholesale Supplier",
-                "amount": paid_val,
-                "paid_at": i_dt.isoformat(),
-                "date_str": i_dt.date().isoformat(),
-                "channel": inv.payment_method or "UPI",
-                "category": "Inventory Restock",
-                "note": f"Supplier Bill #{inv.invoice_number}",
-                "recency_days": max(0.0, (now - i_dt).total_seconds() / 86400.0),
-            }
-        )
-
-    for r_inv in retail_invoices:
-        paid_val = float(r_inv.paid_amount)
-        if paid_val <= 0:
-            continue
-        i_dt = r_inv.created_at.astimezone(UTC) if r_inv.created_at.tzinfo else r_inv.created_at.replace(tzinfo=UTC)
-        unified_tx.append(
-            {
-                "payee_name": "Kirana & Retail Store Bills",
-                "payee_type": "Retail Store",
-                "amount": paid_val,
-                "paid_at": i_dt.isoformat(),
-                "date_str": i_dt.date().isoformat(),
-                "channel": r_inv.payment_method or "UPI",
-                "category": "Groceries & Retail",
-                "note": f"Bill #{r_inv.invoice_number}",
-                "recency_days": max(0.0, (now - i_dt).total_seconds() / 86400.0),
-            }
-        )
+    unified_tx = await _collect_outgoing_records(db, user)
 
     total_paid = round(sum(t["amount"] for t in unified_tx), 2)
     total_tx_count = len(unified_tx)
@@ -447,110 +521,7 @@ async def get_store_transaction_drilldown(
       - payment_method_split & category_split: ring/bar breakdown for that specific store
       - store_flow_nodes & store_flow_edges: dedicated store-to-order flow graph
     """
-    purchases_res = await db.execute(
-        select(PersonalPurchase)
-        .where(PersonalPurchase.user_id == user.id)
-        .order_by(PersonalPurchase.purchased_at.asc(), PersonalPurchase.created_at.asc())
-    )
-    purchases = list(purchases_res.scalars().all())
-
-    biz_res = await db.execute(select(Business.id, Business.name).where(Business.owner_id == user.id))
-    biz_rows = biz_res.all()
-    business_ids = [r[0] for r in biz_rows]
-
-    supplier_invoices: list[Invoice] = []
-    if business_ids:
-        sup_res = await db.execute(
-            select(Invoice)
-            .where(
-                Invoice.business_id.in_(business_ids),
-                Invoice.type == "PURCHASE",
-                Invoice.status.in_(["CONFIRMED", "PAID"]),
-            )
-            .order_by(Invoice.created_at.asc())
-        )
-        supplier_invoices = list(sup_res.scalars().all())
-
-    retail_invoices: list[Invoice] = []
-    if user.phone:
-        cust_res = await db.execute(
-            select(Customer.id, Customer.business_id).where(Customer.phone_hash == blind_phone(user.phone))
-        )
-        cust_rows = cust_res.all()
-        customer_ids = [r[0] for r in cust_rows]
-        if customer_ids:
-            ret_res = await db.execute(
-                select(Invoice)
-                .where(
-                    Invoice.customer_id.in_(customer_ids),
-                    Invoice.type == "SALE",
-                    Invoice.paid_amount > 0,
-                )
-                .order_by(Invoice.created_at.asc())
-            )
-            retail_invoices = list(ret_res.scalars().all())
-
-    known_marketplaces = {"amazon", "flipkart", "myntra", "blinkit", "swiggy", "zomato", "meesho", "zepto", "bigbasket"}
-    all_records: list[dict[str, Any]] = []
-
-    for p in purchases:
-        p_dt = p.purchased_at.astimezone(UTC) if p.purchased_at.tzinfo else p.purchased_at.replace(tzinfo=UTC)
-        mkt_clean = p.marketplace.strip()
-        s_type = "Marketplace / App" if mkt_clean.lower() in known_marketplaces else "Direct Store / UPI Payee"
-        all_records.append(
-            {
-                "id": str(p.id),
-                "store_name": mkt_clean,
-                "store_type": s_type,
-                "amount": float(p.amount),
-                "paid_at": p_dt.isoformat(),
-                "date": p_dt.date().isoformat(),
-                "order_id": p.order_id,
-                "items_note": p.items_note or f"Order #{p.order_id}",
-                "payment_method": (p.payment_method or "UPI (Google Pay)").strip(),
-                "category": p.category or "Shopping",
-            }
-        )
-
-    for inv in supplier_invoices:
-        paid_val = float(inv.paid_amount) if float(inv.paid_amount) > 0 else float(inv.total_amount)
-        if paid_val <= 0:
-            continue
-        i_dt = inv.created_at.astimezone(UTC) if inv.created_at.tzinfo else inv.created_at.replace(tzinfo=UTC)
-        all_records.append(
-            {
-                "id": str(inv.id),
-                "store_name": "Wholesale Supplier / Distributor",
-                "store_type": "Wholesale Supplier",
-                "amount": paid_val,
-                "paid_at": i_dt.isoformat(),
-                "date": i_dt.date().isoformat(),
-                "order_id": inv.invoice_number,
-                "items_note": f"Supplier Bill #{inv.invoice_number}",
-                "payment_method": inv.payment_method or "UPI",
-                "category": "Inventory Restock",
-            }
-        )
-
-    for r_inv in retail_invoices:
-        paid_val = float(r_inv.paid_amount)
-        if paid_val <= 0:
-            continue
-        i_dt = r_inv.created_at.astimezone(UTC) if r_inv.created_at.tzinfo else r_inv.created_at.replace(tzinfo=UTC)
-        all_records.append(
-            {
-                "id": str(r_inv.id),
-                "store_name": "Kirana & Retail Store Bills",
-                "store_type": "Retail Store",
-                "amount": paid_val,
-                "paid_at": i_dt.isoformat(),
-                "date": i_dt.date().isoformat(),
-                "order_id": r_inv.invoice_number,
-                "items_note": f"Retail Bill #{r_inv.invoice_number}",
-                "payment_method": r_inv.payment_method or "UPI",
-                "category": "Groceries & Retail",
-            }
-        )
+    all_records = await _collect_outgoing_records(db, user)
 
     grand_total = sum(r["amount"] for r in all_records)
 

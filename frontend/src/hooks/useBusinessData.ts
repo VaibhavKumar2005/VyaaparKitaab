@@ -92,7 +92,10 @@ export function useCreateCustomer() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      queryClient.setQueryData<Customer[]>(['customers'], (old) =>
+        old ? (old.some((c) => c.id === created.id) ? old : [...old, created]) : [created],
+      );
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
@@ -115,7 +118,10 @@ export function useCreateProduct() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      queryClient.setQueryData<Product[]>(['products'], (old) =>
+        old ? (old.some((p) => p.id === created.id) ? old : [...old, created]) : [created],
+      );
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },

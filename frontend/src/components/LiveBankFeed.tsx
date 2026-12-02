@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import {
+  ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Play,
   Radio,
@@ -16,9 +19,11 @@ import {
   useStartBankDemoStream,
   useStopBankDemoStream,
 } from '../hooks/useBankingIncome';
+import { isDemoMode } from '../mock/mockStore';
 import { formatINRPrecise } from '../lib/format';
 
 export function LiveBankFeed() {
+  const demo = isDemoMode();
   const { data: incomeData } = useIncomeStream();
   const { data: streamStatus } = useBankDemoStreamStatus();
   const startStreamMutation = useStartBankDemoStream();
@@ -26,6 +31,7 @@ export function LiveBankFeed() {
   const emitCreditMutation = useEmitBankCredit();
 
   const [flashId, setFlashId] = useState<string | null>(null);
+  const [showSimulator, setShowSimulator] = useState<boolean>(() => isDemoMode());
 
   const isRunning = Boolean(streamStatus?.is_running);
   const emittedCount = streamStatus?.emitted_count || 0;
@@ -79,11 +85,13 @@ export function LiveBankFeed() {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
-                Live Account Aggregator Feed
+                Live Account Aggregator &amp; SMS Feed
               </h3>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
-                Sandbox Simulator
-              </span>
+              {(demo || showSimulator) && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                  Sandbox Simulator
+                </span>
+              )}
               {isRunning ? (
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
@@ -97,57 +105,71 @@ export function LiveBankFeed() {
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Simulates live RBI Account Aggregator CREDIT &amp; DEBIT events pushed over SSE into PostgreSQL
+              Streams real imported bank/UPI transactions and optional sandbox events into PostgreSQL
             </p>
           </div>
         </div>
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleEmitInstant('CREDIT')}
-            disabled={emitCreditMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-            title="Immediately emits 1 simulated UPI credit without waiting"
-          >
-            <Zap className="w-3.5 h-3.5 fill-current" />
-            {emitCreditMutation.isPending ? 'Emitting...' : 'Emit Test Credit'}
-          </button>
+          {!demo && (
+            <button
+              type="button"
+              onClick={() => setShowSimulator((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              {showSimulator ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              Sandbox Simulator
+            </button>
+          )}
+          {(demo || showSimulator || isRunning) && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleEmitInstant('CREDIT')}
+                disabled={emitCreditMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Immediately emits 1 simulated UPI credit without waiting"
+              >
+                <Zap className="w-3.5 h-3.5 fill-current" />
+                {emitCreditMutation.isPending ? 'Emitting...' : 'Emit Test Credit'}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => handleEmitInstant('DEBIT')}
-            disabled={emitCreditMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-700 hover:bg-slate-800 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-            title="Immediately emits 1 simulated UPI debit expense into Personal Spending & Unified Ledger"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            Emit Test Debit
-          </button>
+              <button
+                type="button"
+                onClick={() => handleEmitInstant('DEBIT')}
+                disabled={emitCreditMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-700 hover:bg-slate-800 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Immediately emits 1 simulated UPI debit expense into Personal Spending & Unified Ledger"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Emit Test Debit
+              </button>
 
-          <button
-            type="button"
-            onClick={handleToggleStream}
-            disabled={startStreamMutation.isPending || stopStreamMutation.isPending}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer shadow-xs ${
-              isRunning
-                ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-            }`}
-          >
-            {isRunning ? (
-              <>
-                <Square className="w-3.5 h-3.5 fill-current" />
-                Stop Stream
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Start Auto Stream
-              </>
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={handleToggleStream}
+                disabled={startStreamMutation.isPending || stopStreamMutation.isPending}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer shadow-xs ${
+                  isRunning
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+              >
+                {isRunning ? (
+                  <>
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    Stop Stream
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Start Auto Stream
+                  </>
+                )}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -180,13 +202,14 @@ export function LiveBankFeed() {
       <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
         {recentItems.length === 0 ? (
           <div className="px-5 py-8 text-center text-slate-400 text-xs">
-            No bank transactions in live feed yet. Click <strong>"Emit Test Credit"</strong> or{' '}
-            <strong>"Start Auto Stream"</strong> to demonstrate live inflow!
+            No bank transactions in live feed yet. Streamline Bank/UPI SMS above or open{' '}
+            <strong>Sandbox Simulator</strong> to test sample events.
           </div>
         ) : (
           recentItems.map((tx) => {
             const badge = getAppBadge(tx.payer_identifier || tx.category || 'UPI');
             const isFlashed = flashId === tx.txn_id;
+            const isDebit = tx.type === 'DEBIT';
 
             return (
               <div
@@ -196,8 +219,14 @@ export function LiveBankFeed() {
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-7 h-7 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
-                    <ArrowUpRight className="w-4 h-4" />
+                  <div
+                    className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                      isDebit
+                        ? 'bg-rose-50 border-rose-200 text-rose-600'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                    }`}
+                  >
+                    {isDebit ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -209,9 +238,15 @@ export function LiveBankFeed() {
                       >
                         {badge.label}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-medium border px-1.5 py-0.5 rounded ${
+                          isDebit
+                            ? 'text-rose-700 bg-rose-50 border-rose-200'
+                            : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
                         <CheckCircle2 className="w-2.5 h-2.5" />
-                        Verified Credit
+                        {isDebit ? 'Verified Debit' : 'Verified Credit'}
                       </span>
                     </div>
 
@@ -229,11 +264,11 @@ export function LiveBankFeed() {
                 </div>
 
                 <div className="text-right shrink-0">
-                  <div className="text-sm font-semibold text-emerald-600">
-                    + {formatINRPrecise(tx.amount)}
+                  <div className={`text-sm font-semibold ${isDebit ? 'text-rose-600' : 'text-emerald-600'}`}>
+                    {isDebit ? '−' : '+'} {formatINRPrecise(tx.amount)}
                   </div>
                   <div className="text-[10px] text-slate-400 capitalize">
-                    {tx.category || 'Inward Credit'}
+                    {tx.category || (isDebit ? 'Outward Debit' : 'Inward Credit')}
                   </div>
                 </div>
               </div>

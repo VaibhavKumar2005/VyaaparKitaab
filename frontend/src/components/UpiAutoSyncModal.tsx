@@ -21,6 +21,7 @@ import {
   useTestUpiBridgeIngest,
   useUpiBridgeConfig,
 } from '../hooks/useBankingIncome';
+import { ReconcilePromptBanner } from './ReconcilePromptBanner';
 
 export type BridgeTab = 'sms_paste' | 'android' | 'gmail' | 'ios' | 'takeout';
 
@@ -380,6 +381,9 @@ export function UpiAutoSyncModal({
                   </tbody>
                 </table>
               </div>
+            )}
+            {smsPreview?.status === 'ingested' && (
+              <ReconcilePromptBanner compact maxItems={2} />
             )}
           </div>
         )}

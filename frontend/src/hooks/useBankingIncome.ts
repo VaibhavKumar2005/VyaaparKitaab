@@ -757,8 +757,15 @@ export function useEmitBankCredit() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bank_demo_stream_status'] });
       queryClient.invalidateQueries({ queryKey: ['banking_income_stream'] });
+      queryClient.invalidateQueries({ queryKey: ['banking_income_graph'] });
       queryClient.invalidateQueries({ queryKey: ['personal_spending'] });
+      queryClient.invalidateQueries({ queryKey: ['personal_spending_analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['payments_to_others_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['transaction_graph'] });
+      queryClient.invalidateQueries({ queryKey: ['store_drilldown'] });
       queryClient.invalidateQueries({ queryKey: ['unified_transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['reconcile_suggestions'] });
+      queryClient.invalidateQueries({ queryKey: ['cashflow_timeseries'] });
     },
   });
 }

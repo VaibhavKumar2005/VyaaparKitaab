@@ -1,11 +1,12 @@
 import asyncio
 import inspect
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cores.database import get_db
@@ -137,18 +138,47 @@ async def list_purchases(
     return list(res.scalars().all())
 
 
+def _parse_iso_utc(raw: str | None, fallback: datetime) -> datetime:
+    if not raw:
+        return fallback
+    try:
+        dt = datetime.fromisoformat(raw)
+        return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+    except ValueError:
+        return fallback
+
+
+def _resolve_gateway_node(raw_gw: str) -> tuple[str, str]:
+    low = raw_gw.lower()
+    if "google" in low or "gpay" in low:
+        return "gpay", "Google Pay UPI"
+    if "phonepe" in low:
+        return "phonepe", "PhonePe UPI"
+    if "paytm" in low:
+        return "paytm", "Paytm UPI"
+    if "hdfc" in low:
+        return "hdfc_bank", "HDFC Bank UPI"
+    if "sbi" in low:
+        return "sbi_upi", "SBI UPI"
+    if "icici" in low:
+        return "icici_bank", "ICICI Bank UPI"
+    if "axis" in low:
+        return "axis_bank", "Axis Bank UPI"
+    if "cash" in low:
+        return "cash", "Cash Counter"
+    if "card" in low:
+        return "card", "Card / POS"
+    return "other_upi", raw_gw or "UPI"
+
+
 @router.get("/analytics", response_model=PersonalSpendingAnalytics)
 async def get_spending_analytics(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """
-    Calculates real-time personal spending metrics:
-    - Today's cost incurred
-    - 7-day and 30-day costs
-    - Daily spending trend
-    - Marketplace breakdown (Amazon vs others)
-    - Category distribution
+    Calculates unified personal spending metrics across ALL customer spend sources:
+    manual/OCR purchases, streamlined Bank/UPI SMS debits, imported statements, and linked store bills.
     """
     now = datetime.now(UTC)
     today_start = datetime(now.year, now.month, now.day, 0, 0, 0, tzinfo=UTC)
@@ -156,101 +186,62 @@ async def get_spending_analytics(
     month_start = now - timedelta(days=30)
     past_14_days = now - timedelta(days=14)
 
-    # 1. Period totals
-    today_res = await db.execute(
-        select(func.coalesce(func.sum(PersonalPurchase.amount), 0.0)).where(
-            PersonalPurchase.user_id == user.id,
-            PersonalPurchase.purchased_at >= today_start,
-        )
-    )
-    today_cost = float(today_res.scalar_one())
+    unified = await query_unified_transactions(db, user, view="customer", limit=2000)
+    spend_items = [it for it in unified["items"] if it["direction"] == "DEBIT"]
 
-    week_res = await db.execute(
-        select(func.coalesce(func.sum(PersonalPurchase.amount), 0.0)).where(
-            PersonalPurchase.user_id == user.id,
-            PersonalPurchase.purchased_at >= week_start,
-        )
-    )
-    week_cost = float(week_res.scalar_one())
+    today_cost = 0.0
+    week_cost = 0.0
+    month_cost = 0.0
+    mkt_totals: dict[str, dict] = {}
+    cat_totals: dict[str, float] = {}
+    daily_map: dict[str, dict] = {}
 
-    month_res = await db.execute(
-        select(func.coalesce(func.sum(PersonalPurchase.amount), 0.0)).where(
-            PersonalPurchase.user_id == user.id,
-            PersonalPurchase.purchased_at >= month_start,
-        )
-    )
-    month_cost = float(month_res.scalar_one())
+    for it in spend_items:
+        amt = float(it["amount"] or 0.0)
+        occ_dt = _parse_iso_utc(it.get("occurred_at"), now)
+        if occ_dt >= today_start:
+            today_cost += amt
+        if occ_dt >= week_start:
+            week_cost += amt
+        if occ_dt >= month_start:
+            month_cost += amt
 
-    orders_res = await db.execute(
-        select(func.count(PersonalPurchase.id)).where(PersonalPurchase.user_id == user.id)
-    )
-    total_orders = int(orders_res.scalar_one())
+        cp = (it.get("counterparty") or "Merchant").strip() or "Merchant"
+        m_entry = mkt_totals.setdefault(cp, {"total": 0.0, "count": 0})
+        m_entry["total"] += amt
+        m_entry["count"] += 1
 
-    # 2. Marketplace Breakdown
-    mkt_res = await db.execute(
-        select(
-            PersonalPurchase.marketplace,
-            func.sum(PersonalPurchase.amount).label("total"),
-            func.count(PersonalPurchase.id).label("cnt"),
-        )
-        .where(PersonalPurchase.user_id == user.id)
-        .group_by(PersonalPurchase.marketplace)
-        .order_by(func.sum(PersonalPurchase.amount).desc())
-    )
-    mkt_rows = mkt_res.all()
-    all_spending = sum(float(r[1]) for r in mkt_rows) or 1.0
+        cat = (it.get("category") or "Other").strip() or "Other"
+        cat_totals[cat] = cat_totals.get(cat, 0.0) + amt
+
+        if occ_dt >= past_14_days:
+            day_str = occ_dt.date().isoformat()
+            d_entry = daily_map.setdefault(day_str, {"total_cost": 0.0, "order_count": 0, "marketplaces": set()})
+            d_entry["total_cost"] += amt
+            d_entry["order_count"] += 1
+            d_entry["marketplaces"].add(cp)
+
+    total_orders = len(spend_items)
+    all_spending = sum(v["total"] for v in mkt_totals.values()) or 1.0
+
     marketplace_breakdown = [
         MarketplaceBreakdownItem(
-            marketplace=r[0],
-            total_cost=round(float(r[1]), 2),
-            order_count=int(r[2]),
-            percentage=round((float(r[1]) / all_spending) * 100, 1),
+            marketplace=name,
+            total_cost=round(info["total"], 2),
+            order_count=info["count"],
+            percentage=round((info["total"] / all_spending) * 100, 1),
         )
-        for r in mkt_rows
+        for name, info in sorted(mkt_totals.items(), key=lambda kv: kv[1]["total"], reverse=True)
     ]
 
-    # 3. Category Breakdown
-    cat_res = await db.execute(
-        select(
-            PersonalPurchase.category,
-            func.sum(PersonalPurchase.amount).label("total"),
-        )
-        .where(PersonalPurchase.user_id == user.id)
-        .group_by(PersonalPurchase.category)
-        .order_by(func.sum(PersonalPurchase.amount).desc())
-    )
-    cat_rows = cat_res.all()
     category_breakdown = [
         CategoryBreakdownItem(
-            category=r[0],
-            total_cost=round(float(r[1]), 2),
-            percentage=round((float(r[1]) / all_spending) * 100, 1),
+            category=cat,
+            total_cost=round(total, 2),
+            percentage=round((total / all_spending) * 100, 1),
         )
-        for r in cat_rows
+        for cat, total in sorted(cat_totals.items(), key=lambda kv: kv[1], reverse=True)
     ]
-
-    # 4. Daily Trend (past 14 days)
-    daily_res = await db.execute(
-        select(
-            cast(PersonalPurchase.purchased_at, Date).label("d"),
-            PersonalPurchase.marketplace,
-            PersonalPurchase.amount,
-        )
-        .where(
-            PersonalPurchase.user_id == user.id,
-            PersonalPurchase.purchased_at >= past_14_days,
-        )
-        .order_by(cast(PersonalPurchase.purchased_at, Date).asc())
-    )
-    daily_map: dict[str, dict] = {}
-    for row in daily_res.all():
-        d_val = row[0]
-        day_str = d_val.strftime("%Y-%m-%d") if hasattr(d_val, "strftime") else str(d_val)
-        if day_str not in daily_map:
-            daily_map[day_str] = {"total_cost": 0.0, "order_count": 0, "marketplaces": set()}
-        daily_map[day_str]["total_cost"] += float(row[2])
-        daily_map[day_str]["order_count"] += 1
-        daily_map[day_str]["marketplaces"].add(row[1])
 
     daily_trend = [
         DailySpendingItem(
@@ -262,7 +253,7 @@ async def get_spending_analytics(
         for d, info in sorted(daily_map.items())
     ]
 
-    # 5. Recent Purchases
+    # Recent PersonalPurchases preserved for encrypted Vault deletion & display
     recent_res = await db.execute(
         select(PersonalPurchase)
         .where(PersonalPurchase.user_id == user.id)
@@ -270,8 +261,6 @@ async def get_spending_analytics(
         .limit(10)
     )
     recent_purchases = list(recent_res.scalars().all())
-
-    unified = await query_unified_transactions(db, user, view="customer", limit=500)
 
     return PersonalSpendingAnalytics(
         today_cost=round(today_cost, 2),
@@ -293,16 +282,13 @@ async def get_transaction_graph(
     user: User = Depends(get_current_user),
 ):
     """
-    Computes a real-time directed transaction flow network graph:
-    [User Bank Account] -> [Payment Gateway / UPI PSP (Google Pay, PhonePe)] -> [Marketplace / Merchant (Amazon, Flipkart)]
-    Calculates routed transaction volumes, order counts, and edge flow amounts.
+    Computes a real-time directed transaction flow network graph across all unified debits:
+    [User Bank Account] -> [Payment Gateway / UPI PSP] -> [Merchant / Store / Bank Payee]
     """
-    res = await db.execute(
-        select(PersonalPurchase).where(PersonalPurchase.user_id == user.id)
-    )
-    purchases = res.scalars().all()
+    unified = await query_unified_transactions(db, user, view="customer", limit=2000)
+    spend_items = [it for it in unified["items"] if it["direction"] == "DEBIT"]
 
-    total_routed = sum(float(p.amount) for p in purchases)
+    total_routed = sum(float(it["amount"] or 0.0) for it in spend_items)
 
     nodes_map: dict[str, TransactionGraphNode] = {
         "user_bank": TransactionGraphNode(
@@ -311,7 +297,7 @@ async def get_transaction_graph(
             type="SOURCE",
             subtext="Primary Debit Source",
             total_volume=round(total_routed, 2),
-            order_count=len(purchases),
+            order_count=len(spend_items),
         )
     }
 
@@ -321,20 +307,11 @@ async def get_transaction_graph(
     merchant_orders: dict[str, int] = {}
     route_edges: dict[tuple[str, str], dict] = {}
 
-    for p in purchases:
-        raw_gw = (p.payment_method or "UPI (Google Pay)").strip()
-        gw_id = "gpay" if "google" in raw_gw.lower() else (
-            "phonepe" if "phonepe" in raw_gw.lower() else (
-                "paytm" if "paytm" in raw_gw.lower() else "other_upi"
-            )
-        )
-        gw_label = "Google Pay UPI" if gw_id == "gpay" else (
-            "PhonePe UPI" if gw_id == "phonepe" else (
-                "Paytm UPI" if gw_id == "paytm" else raw_gw
-            )
-        )
+    for it in spend_items:
+        raw_gw = (it.get("app") or it.get("channel") or "UPI").strip()
+        gw_id, gw_label = _resolve_gateway_node(raw_gw)
 
-        amt = float(p.amount)
+        amt = float(it["amount"] or 0.0)
         gateway_volumes[gw_id] = gateway_volumes.get(gw_id, 0.0) + amt
         gateway_orders[gw_id] = gateway_orders.get(gw_id, 0) + 1
 
@@ -348,16 +325,24 @@ async def get_transaction_graph(
                 order_count=0,
             )
 
-        mkt_id = f"mkt_{p.marketplace.lower().replace(' ', '_')}"
+        cp = (it.get("counterparty") or "Merchant").strip() or "Merchant"
+        mkt_slug = re.sub(r"[^a-z0-9]+", "_", cp.lower()).strip("_") or "merchant"
+        mkt_id = f"mkt_{mkt_slug}"
         merchant_volumes[mkt_id] = merchant_volumes.get(mkt_id, 0.0) + amt
         merchant_orders[mkt_id] = merchant_orders.get(mkt_id, 0) + 1
 
         if mkt_id not in nodes_map:
+            src_type = it.get("source_type")
+            subtext = (
+                "Linked Retail Store"
+                if src_type == "store_sale"
+                else ("E-Commerce Merchant" if src_type == "personal_purchase" else "Bank / UPI Payee")
+            )
             nodes_map[mkt_id] = TransactionGraphNode(
                 id=mkt_id,
-                label=p.marketplace,
+                label=cp,
                 type="MERCHANT",
-                subtext="E-Commerce Merchant",
+                subtext=subtext,
                 total_volume=0.0,
                 order_count=0,
             )

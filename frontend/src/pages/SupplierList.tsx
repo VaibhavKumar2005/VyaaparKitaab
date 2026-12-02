@@ -257,7 +257,7 @@ export function SupplierList() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Metro Cash & Carry Wholesale"
+                placeholder="Supplier or distributor business name"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
               />
             </div>
@@ -267,7 +267,7 @@ export function SupplierList() {
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="9811002233"
+                placeholder="10-digit mobile number"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
               />
             </div>
@@ -277,7 +277,7 @@ export function SupplierList() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="billing@distributor.in"
+                placeholder="billing@example.com"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
               />
             </div>

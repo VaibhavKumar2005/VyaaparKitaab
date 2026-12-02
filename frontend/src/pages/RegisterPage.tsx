@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ShieldCheck, Store, Smartphone, CheckCircle2, Building2, Landmark, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Store, Smartphone, Building2, Landmark } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { registerSchema, RegisterValues } from '../schemas/auth';
 import { apiFetch } from '../lib/api';
@@ -10,31 +10,12 @@ import { apiFetch } from '../lib/api';
 const inputClass =
   'mt-1.5 w-full rounded-md border border-rule bg-canvas-raised px-3.5 py-2.5 text-sm outline-none focus:border-navy';
 
-type KycVerificationResult = {
-  status: string;
-  provider?: string;
-  checks?: Record<string, boolean | string>;
-  gst_details: {
-    gstin: string;
-    pan: string;
-    state_code: string;
-    state_name: string;
-    legal_name?: string | null;
-    taxpayer_type: string;
-    status: string;
-  };
-  bank_settlement: {
-    bank_name: string;
-    ifsc: string;
-    masked_account: string;
-    penny_drop_status?: string;
-    status?: string;
-  };
-  message: string;
-};
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const BANK_ACC_RE = /^[0-9]{9,18}$/;
 
 export function RegisterPage() {
-  const { register: registerAccount, token } = useAuth();
+  const { register: registerAccount } = useAuth();
   const navigate = useNavigate();
 
   const [role, setRole] = useState<'STORE_OWNER' | 'CUSTOMER'>('STORE_OWNER');
@@ -44,9 +25,14 @@ export function RegisterPage() {
   const [upiVpa, setUpiVpa] = useState('');
   const [bankAccount, setBankAccount] = useState('');
   const [ifsc, setIfsc] = useState('');
-  const [kycVerifying, setKycVerifying] = useState(false);
-  const [kycResult, setKycResult] = useState<KycVerificationResult | null>(null);
-  const [kycError, setKycError] = useState<string | null>(null);
+
+  const cleanGstin = gstin.trim().toUpperCase();
+  const cleanIfsc = ifsc.trim().toUpperCase();
+  const cleanBankAcc = bankAccount.trim().replace(/\s+/g, '');
+  const gstinValid = cleanGstin.length > 0 && GSTIN_RE.test(cleanGstin);
+  const ifscValid = cleanIfsc.length > 0 && IFSC_RE.test(cleanIfsc);
+  const bankValid = cleanBankAcc.length > 0 && BANK_ACC_RE.test(cleanBankAcc);
+  const extractedPan = gstinValid ? cleanGstin.slice(2, 12) : null;
 
   const {
     register: field,
@@ -58,40 +44,40 @@ export function RegisterPage() {
     defaultValues: { email: '', password: '', full_name: '', phone: '' },
   });
 
-  const handleVerifyKyc = async () => {
-    setKycError(null);
-    setKycVerifying(true);
-    try {
-      if (!token) {
-        throw new Error('Create and sign in to a merchant account before submitting KYC details.');
-      }
-      const res = await apiFetch<KycVerificationResult>('/auth/business/verify-kyc', {
-        method: 'POST',
-        body: JSON.stringify({
-          gstin: gstin.trim().toUpperCase(),
-          bank_account: bankAccount.trim(),
-          ifsc: ifsc.trim().toUpperCase(),
-        }),
-      });
-      setKycResult(res);
-    } catch (err) {
-      setKycResult(null);
-      setKycError(err instanceof Error ? err.message : 'Unable to submit KYC details.');
-    } finally {
-      setKycVerifying(false);
-    }
-  };
-
   const onSubmit = async (values: RegisterValues) => {
+    if (role === 'STORE_OWNER') {
+      if (cleanGstin && !gstinValid) {
+        setError('root', { message: 'Enter a valid 15-character GSTIN (e.g. 27AABCU9603R1ZM) or leave it blank.' });
+        return;
+      }
+      if ((cleanBankAcc || cleanIfsc) && (!bankValid || !ifscValid)) {
+        setError('root', { message: 'Provide both a valid 9-18 digit bank account number and an 11-character IFSC code.' });
+        return;
+      }
+    }
     try {
       await registerAccount({
         ...values,
         role,
         business_name: role === 'STORE_OWNER' ? businessName : undefined,
-        gstin: role === 'STORE_OWNER' ? gstin.trim().toUpperCase() : undefined,
+        gstin: role === 'STORE_OWNER' && cleanGstin ? cleanGstin : undefined,
         address: role === 'STORE_OWNER' ? businessAddress : undefined,
         upi_vpa: role === 'STORE_OWNER' ? upiVpa.trim() || undefined : undefined,
       });
+      if (role === 'STORE_OWNER' && gstinValid && bankValid && ifscValid) {
+        try {
+          await apiFetch('/auth/business/verify-kyc', {
+            method: 'POST',
+            body: JSON.stringify({
+              gstin: cleanGstin,
+              bank_account: cleanBankAcc,
+              ifsc: cleanIfsc,
+            }),
+          });
+        } catch {
+          // Account creation succeeded; merchant can re-verify KYC inside store settings if needed.
+        }
+      }
       navigate(role === 'CUSTOMER' ? '/portal/bills' : '/app/dashboard');
     } catch (err) {
       setError('root', { message: err instanceof Error ? err.message : 'Unable to register' });
@@ -156,7 +142,7 @@ export function RegisterPage() {
               <input
                 {...field('full_name')}
                 id="full_name"
-                placeholder="Rajendra Sharma"
+                placeholder="Your full name"
                 autoComplete="name"
                 className={inputClass}
               />
@@ -170,7 +156,7 @@ export function RegisterPage() {
                 {...field('phone')}
                 id="phone"
                 type="tel"
-                placeholder="9876543210"
+                placeholder="10-digit mobile number"
                 autoComplete="tel"
                 className={inputClass}
               />
@@ -186,7 +172,7 @@ export function RegisterPage() {
                 {...field('email')}
                 id="email"
                 type="email"
-                placeholder="owner@sharmakirana.in"
+                placeholder="you@example.com"
                 autoComplete="email"
                 className={inputClass}
               />
@@ -231,7 +217,7 @@ export function RegisterPage() {
                 <input
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="Sharma Kirana & General Store"
+                  placeholder="Your registered store or trade name"
                   className={inputClass}
                 />
               </div>
@@ -241,7 +227,7 @@ export function RegisterPage() {
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value.toUpperCase())}
                   maxLength={15}
-                  placeholder="09AAACS1429B1Z8"
+                  placeholder="15-character GSTIN"
                   className={`${inputClass} font-mono uppercase`}
                 />
               </div>
@@ -253,7 +239,7 @@ export function RegisterPage() {
                 <input
                   value={businessAddress}
                   onChange={(e) => setBusinessAddress(e.target.value)}
-                  placeholder="Shop 12, Main Market, Sector 4"
+                  placeholder="Shop address, city, and state"
                   className={inputClass}
                 />
               </div>
@@ -262,7 +248,7 @@ export function RegisterPage() {
                 <input
                   value={upiVpa}
                   onChange={(e) => setUpiVpa(e.target.value)}
-                  placeholder="myshop@okaxis (optional)"
+                  placeholder="yourname@upi (optional)"
                   className={`${inputClass} font-mono`}
                 />
               </div>
@@ -277,7 +263,7 @@ export function RegisterPage() {
                 <input
                   value={bankAccount}
                   onChange={(e) => setBankAccount(e.target.value)}
-                  placeholder="50100234987612"
+                  placeholder="Bank account number"
                   className={`${inputClass} font-mono`}
                 />
               </div>
@@ -287,64 +273,37 @@ export function RegisterPage() {
                   value={ifsc}
                   onChange={(e) => setIfsc(e.target.value.toUpperCase())}
                   maxLength={11}
-                  placeholder="HDFC0001234"
+                  placeholder="11-character IFSC code"
                   className={`${inputClass} font-mono uppercase`}
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <p className="text-[11px] text-ink-faint">
-                Verifies State Code, embedded 10-char PAN & IMPS settlement account.
+                GSTIN State Code, 10-char PAN &amp; IMPS settlement are validated live and verified automatically on signup.
               </p>
-              <button
-                type="button"
-                onClick={handleVerifyKyc}
-                disabled={kycVerifying}
-                className="rounded-md border border-navy bg-canvas px-3 py-1.5 text-xs font-semibold text-navy hover:bg-navy hover:text-white transition-colors"
-              >
-                {kycVerifying ? 'Verifying KYC…' : 'Verify KYC Now'}
-              </button>
-            </div>
-
-            {kycError ? (
-              <div className="flex items-start gap-2 rounded-md bg-due-tint p-2.5 text-xs text-due">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{kycError}</span>
-              </div>
-            ) : null}
-
-            {kycResult ? (
-              <div className="rounded-md border border-positive/30 bg-positive-tint/50 p-3 text-xs space-y-1.5">
-                <div className="flex items-center justify-between font-bold text-positive">
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4" />
-                    KYC checks completed: {kycResult.status}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                {cleanGstin && (
+                  <span
+                    className={`rounded px-2 py-0.5 ${
+                      gstinValid ? 'bg-positive-tint text-positive' : 'bg-due-tint text-due'
+                    }`}
+                  >
+                    {gstinValid ? `GSTIN Ready · PAN ${extractedPan}` : 'GSTIN incomplete'}
                   </span>
-                  <span className="font-mono text-[10px]">{kycResult.gst_details.status}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1 text-[11px] text-ink-soft pt-1">
-                  <div>
-                    <span className="font-semibold text-ink">PAN extracted from GSTIN:</span>{' '}
-                    <span className="font-mono">{kycResult.gst_details.pan}</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-ink">State Jurisdiction:</span>{' '}
-                    <span>
-                      {kycResult.gst_details.state_code} ({kycResult.gst_details.state_name})
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-ink">Bank (from IFSC):</span>{' '}
-                    <span>{kycResult.bank_settlement.bank_name}</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-ink">A/C Masked:</span>{' '}
-                    <span className="font-mono">{kycResult.bank_settlement.masked_account}</span>
-                  </div>
-                </div>
+                )}
+                {cleanBankAcc && cleanIfsc && (
+                  <span
+                    className={`rounded px-2 py-0.5 ${
+                      bankValid && ifscValid ? 'bg-positive-tint text-positive' : 'bg-due-tint text-due'
+                    }`}
+                  >
+                    {bankValid && ifscValid ? `IMPS Ready · ${cleanIfsc}` : 'Check A/C or IFSC'}
+                  </span>
+                )}
               </div>
-            ) : null}
+            </div>
           </div>
         ) : null}
 

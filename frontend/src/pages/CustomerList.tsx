@@ -480,7 +480,7 @@ export function CustomerList() {
                 required
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. Ananya Verma"
+                placeholder="Customer full name"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-2 text-sm outline-none focus:border-navy"
               />
             </div>

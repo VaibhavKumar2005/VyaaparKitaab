@@ -418,6 +418,16 @@ def _unified_access_clause(user: User, view: str = "all"):
     return or_(store_clause, customer_clause)
 
 
+def effective_direction(direction: str, source_type: str, view: str = "all") -> str:
+    """Resolve CREDIT/DEBIT polarity from the active portal perspective."""
+    norm_view = (view or "all").lower()
+    if norm_view == "customer" and source_type == "store_sale":
+        return "DEBIT"
+    if norm_view == "store" and source_type == "store_sale":
+        return "CREDIT"
+    return (direction or "DEBIT").upper()
+
+
 async def query_unified_transactions(
     db: AsyncSession,
     user: User,
@@ -448,8 +458,6 @@ async def query_unified_transactions(
         stmt = stmt.where(UnifiedTransaction.subcategory == subcategory.strip())
     if source_type:
         stmt = stmt.where(UnifiedTransaction.source_type == source_type.strip())
-    if direction:
-        stmt = stmt.where(UnifiedTransaction.direction == direction.strip().upper())
     if from_date is not None:
         stmt = stmt.where(UnifiedTransaction.occurred_at >= _aware_dt(from_date))
     if to_date is not None:
@@ -469,13 +477,18 @@ async def query_unified_transactions(
         await db.execute(stmt.order_by(desc(UnifiedTransaction.occurred_at), desc(UnifiedTransaction.created_at)))
     ).scalars().all()
 
-    total_count = len(all_rows)
-    total_discount_dec = sum((to_money(r.discount_amount) for r in all_rows), ZERO)
-    total_debits_dec = sum((to_money(r.amount) for r in all_rows if r.direction == "DEBIT"), ZERO)
-    total_credits_dec = sum((to_money(r.amount) for r in all_rows if r.direction == "CREDIT"), ZERO)
+    row_pairs = [(r, effective_direction(r.direction, r.source_type, view)) for r in all_rows]
+    if direction:
+        wanted_dir = direction.strip().upper()
+        row_pairs = [(r, eff_dir) for r, eff_dir in row_pairs if eff_dir == wanted_dir]
+
+    total_count = len(row_pairs)
+    total_discount_dec = sum((to_money(r.discount_amount) for r, _ in row_pairs), ZERO)
+    total_debits_dec = sum((to_money(r.amount) for r, eff_dir in row_pairs if eff_dir == "DEBIT"), ZERO)
+    total_credits_dec = sum((to_money(r.amount) for r, eff_dir in row_pairs if eff_dir == "CREDIT"), ZERO)
 
     is_customer_spend_view = (view or "all").lower() == "customer" and (direction or "").upper() != "CREDIT"
-    summary_rows = [r for r in all_rows if r.direction == "DEBIT"] if is_customer_spend_view else all_rows
+    summary_rows = [r for r, eff_dir in row_pairs if eff_dir == "DEBIT"] if is_customer_spend_view else [r for r, _ in row_pairs]
     total_amount_dec = sum((to_money(r.amount) for r in summary_rows), ZERO)
 
     tree_records = [
@@ -484,7 +497,7 @@ async def query_unified_transactions(
     ]
     nested_summary, hierarchy_breakdown = build_category_tree(tree_records)
 
-    page_rows = all_rows[offset : offset + limit]
+    page_pairs = row_pairs[offset : offset + limit]
     items = [
         {
             "id": str(r.id),
@@ -493,7 +506,7 @@ async def query_unified_transactions(
             "invoice_id": str(r.invoice_id) if r.invoice_id else None,
             "business_id": str(r.business_id) if r.business_id else None,
             "customer_id": str(r.customer_id) if r.customer_id else None,
-            "direction": r.direction,
+            "direction": eff_dir,
             "side": r.side,
             "amount": money_to_float(r.amount),
             "paid_amount": money_to_float(r.paid_amount),
@@ -510,7 +523,7 @@ async def query_unified_transactions(
             "classification_source": r.classification_source,
             "occurred_at": r.occurred_at.isoformat() if r.occurred_at else "",
         }
-        for r in page_rows
+        for r, eff_dir in page_pairs
     ]
 
     return {

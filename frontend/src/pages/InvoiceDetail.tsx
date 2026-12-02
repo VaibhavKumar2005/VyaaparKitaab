@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Printer, QrCode, CheckCircle2, AlertCircle, CreditCard, Copy, Check, Banknote } from 'lucide-react';
 import { ErrorState } from '../components/ui/ErrorState';
@@ -44,6 +44,36 @@ export function InvoiceDetail() {
   const [copied, setCopied] = useState(false);
   const [showCashModal, setShowCashModal] = useState(false);
   const [cashTendered, setCashTendered] = useState<string>('');
+  const autoTriggeredInvoiceRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setActiveOrder(null);
+    setPaymentMsg(null);
+    setShowCashModal(false);
+    autoTriggeredInvoiceRef.current = null;
+  }, [id]);
+
+  useEffect(() => {
+    if (!data) return;
+    const due = Math.max(data.total_amount - data.paid_amount, 0);
+    const shouldAutoQr =
+      data.type === 'SALE' &&
+      data.status === 'CONFIRMED' &&
+      data.payment_method === 'UPI' &&
+      due > 0 &&
+      !activeOrder &&
+      !showCashModal &&
+      !createOrder.isPending &&
+      autoTriggeredInvoiceRef.current !== data.id;
+    if (!shouldAutoQr) return;
+    autoTriggeredInvoiceRef.current = data.id;
+    void createOrder
+      .mutateAsync({ invoice_id: data.id, amount: due })
+      .then((order) => setActiveOrder(order))
+      .catch((err: unknown) => {
+        setPaymentMsg(err instanceof Error ? err.message : 'Unable to initiate payment');
+      });
+  }, [data, activeOrder, showCashModal, createOrder]);
 
   if (isPending) return <LoadingState label="Loading tax invoice details…" />;
   if (isError || !data) return <ErrorState label="Invoice not found or couldn't be loaded." onRetry={() => void refetch()} />;

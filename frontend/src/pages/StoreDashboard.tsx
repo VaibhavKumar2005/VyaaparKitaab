@@ -15,6 +15,7 @@ import { BankingIncomeExplorer } from '../components/BankingIncomeExplorer';
 import { CashflowTimeSeriesPanel } from '../components/CashflowTimeSeriesPanel';
 import { PaymentBreakdownChart } from '../components/PaymentBreakdownChart';
 import { ReceiptOcrModal } from '../components/ReceiptOcrModal';
+import { ReconcilePromptBanner } from '../components/ReconcilePromptBanner';
 import { StoreOnboardingCard } from '../components/StoreOnboardingCard';
 import { UnifiedCategoryPanel } from '../components/UnifiedCategoryPanel';
 import { UpiAutoSyncModal } from '../components/UpiAutoSyncModal';
@@ -103,6 +104,7 @@ export function StoreDashboard() {
           onOpenStatements={() => setActiveTab('statements')}
         />
       )}
+      <ReconcilePromptBanner />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">Store Financial Dashboard</h1>

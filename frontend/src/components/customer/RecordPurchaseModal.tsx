@@ -405,7 +405,7 @@ export function RecordPurchaseModal({
               rows={6}
               value={rawInvoiceText}
               onChange={(e) => setRawInvoiceText(e.target.value)}
-              placeholder="e.g. Order #404-7123456-7890123&#10;Order Total: ₹1,499.00&#10;Items: boAt Rockerz 450 Bluetooth On Ear Headphones..."
+              placeholder="Paste order confirmation email, receipt text, or UPI debit SMS..."
               className="w-full rounded-lg border border-rule bg-canvas p-3 font-mono text-xs text-ink focus:border-navy focus:outline-none"
             />
             <button
@@ -448,7 +448,7 @@ export function RecordPurchaseModal({
                 required
                 value={marketplace}
                 onChange={(e) => setMarketplace(e.target.value)}
-                placeholder="Or type store / merchant name (e.g. Sharma Kirana & General Store)"
+                placeholder="Or type store or merchant name"
                 className="w-full rounded-lg border border-rule bg-canvas px-3 py-1.5 text-ink focus:border-navy focus:outline-none"
               />
             </div>
@@ -464,7 +464,7 @@ export function RecordPurchaseModal({
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    placeholder="1499.00"
+                    placeholder="0.00"
                     className="w-full rounded-lg border border-rule bg-canvas pl-7 pr-3 py-1.5 font-bold text-ink focus:border-navy focus:outline-none"
                   />
                 </div>
@@ -493,7 +493,7 @@ export function RecordPurchaseModal({
                 required
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
-                placeholder="e.g. 404-7123456-7890123"
+                placeholder="Order ID or UPI reference number"
                 className="w-full rounded-lg border border-rule bg-canvas px-3 py-1.5 font-mono text-ink focus:border-navy focus:outline-none"
               />
             </div>
@@ -559,7 +559,7 @@ export function RecordPurchaseModal({
                 type="text"
                 value={itemsNote}
                 onChange={(e) => setItemsNote(e.target.value)}
-                placeholder="e.g. boAt Rockerz 450 Bluetooth On Ear Headphones (Luscious Black)"
+                placeholder="Optional items description or purchase notes"
                 className="w-full rounded-lg border border-rule bg-canvas px-3 py-1.5 text-ink focus:border-navy focus:outline-none"
               />
             </div>

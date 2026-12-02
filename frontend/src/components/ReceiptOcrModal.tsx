@@ -191,7 +191,7 @@ export function ReceiptOcrModal({
                 required
                 value={vendor}
                 onChange={(e) => setVendor(e.target.value)}
-                placeholder="e.g. Sharma Kirana / Metro Wholesale"
+                placeholder="Store or vendor name"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-1.5 text-sm outline-none focus:border-navy"
               />
             </div>
@@ -200,7 +200,7 @@ export function ReceiptOcrModal({
               <input
                 value={billNo}
                 onChange={(e) => setBillNo(e.target.value)}
-                placeholder="INV-2026-01"
+                placeholder="Invoice or receipt number"
                 className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-1.5 text-sm outline-none focus:border-navy"
               />
             </div>
@@ -250,7 +250,7 @@ export function ReceiptOcrModal({
             <input
               value={itemsNote}
               onChange={(e) => setItemsNote(e.target.value)}
-              placeholder="e.g. Atta 5kg, Sugar 2kg"
+              placeholder="Itemized bill description or notes"
               className="mt-1 w-full rounded-md border border-rule bg-canvas px-3 py-1.5 text-sm outline-none focus:border-navy"
             />
           </div>

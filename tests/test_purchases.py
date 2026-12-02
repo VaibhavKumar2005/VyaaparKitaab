@@ -289,3 +289,64 @@ def test_ocr_invoice_real_pdf_upload():
         assert data["amount"] == 680.0
     finally:
         app.dependency_overrides.pop(get_current_user, None)
+
+
+@pytest.mark.anyio
+async def test_sms_debits_flow_into_customer_analytics_graph_payees_and_drilldown():
+    """
+    Verifies streamlined Bank/UPI SMS debits appear automatically across
+    `/purchases/analytics`, `/purchases/transaction-graph`,
+    `/purchases/payments-to-others`, and `/purchases/store-drilldown`,
+    while SMS CREDITs remain excluded from spend metrics.
+    """
+    from app.cores.database import SessionLocal, engine
+    await engine.dispose()
+
+    user = User(
+        id=uuid4(),
+        email=f"sms_unified_{uuid4().hex[:6]}@test.in",
+        hashed_password="test_hashed_password_123",
+        role="CUSTOMER",
+    )
+    async with SessionLocal() as session:
+        session.add(user)
+        await session.commit()
+
+    today_str = datetime.now(UTC).strftime("%d-%b-%y")
+    app.dependency_overrides[get_current_user] = lambda: user
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            sms_res = await client.post(
+                "/api/v1/banking/sms-import",
+                json={
+                    "dry_run": False,
+                    "raw_text": "\n\n".join(
+                        [
+                            f"AD-HDFCBK: Sent Rs.485.50 From HDFC Bank A/C *4821 To SWIGGY On {today_str} Ref 439900112233",
+                            f"AX-AXISBK: INR 2500.00 credited to A/c no. XX9912 on {today_str}. Info- UPI/CR/439900445566/RAHUL SHARMA",
+                        ]
+                    ),
+                },
+            )
+            assert sms_res.status_code == 200, sms_res.text
+
+            analytics = (await client.get("/api/v1/purchases/analytics")).json()
+            assert analytics["today_cost"] == pytest.approx(485.5)
+            assert analytics["total_orders"] == 1
+            assert any(m["marketplace"] == "SWIGGY" for m in analytics["marketplace_breakdown"])
+
+            graph = (await client.get("/api/v1/purchases/transaction-graph")).json()
+            assert graph["total_routed_volume"] == pytest.approx(485.5)
+            assert any(n["label"] == "SWIGGY" for n in graph["nodes"])
+
+            payees = (await client.get("/api/v1/purchases/payments-to-others")).json()
+            assert payees["total_paid_to_others"] == pytest.approx(485.5)
+            assert any(p["payee_name"] == "SWIGGY" for p in payees["payee_summary"])
+
+            drill = (await client.get("/api/v1/purchases/store-drilldown?store=SWIGGY")).json()
+            assert drill["selected_store"] == "SWIGGY"
+            assert drill["total_spent"] == pytest.approx(485.5)
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+        await engine.dispose()
