@@ -1,13 +1,10 @@
 import { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Activity,
   AlertTriangle,
-  LayoutGrid,
   Lock,
-  MessageSquareText,
   Plus,
-  Receipt,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
@@ -18,6 +15,7 @@ import {
   useStoreDrilldown,
   useTransactionGraph,
 } from '../hooks/usePurchases';
+import { usePaymentStream } from '../hooks/usePaymentStream';
 import { useUnifiedTransactions } from '../hooks/useUnifiedLedger';
 import { isDemoMode } from '../mock/mockStore';
 import { type BridgeTab, UpiAutoSyncModal } from '../components/UpiAutoSyncModal';
@@ -29,6 +27,7 @@ import {
   parseCustomerTab,
   PAYMENT_METHODS,
 } from '../components/customer/constants';
+import { CustomerTabNav } from '../components/customer/CustomerTabNav';
 import { CustomerOverviewTab } from '../components/customer/CustomerOverviewTab';
 import { CustomerForecastTab } from '../components/customer/CustomerForecastTab';
 import { CustomerBankSyncTab } from '../components/customer/CustomerBankSyncTab';
@@ -40,17 +39,32 @@ import {
 
 export { CATEGORY_TAXONOMY, CATEGORIES, MARKETPLACES, PAYMENT_METHODS };
 
-const WORKSPACE_TABS: Array<{ id: CustomerTab; label: string; icon: typeof LayoutGrid }> = [
-  { id: 'overview', label: 'Overview & Categories', icon: LayoutGrid },
-  { id: 'forecast', label: 'Cashflow Forecast', icon: Activity },
-  { id: 'sync', label: 'Bank & SMS Sync', icon: MessageSquareText },
-  { id: 'vault', label: 'Receipt OCR & Vault', icon: Receipt },
-];
+const LIVE_CUSTOMER_QUERY_KEYS = [
+  'personal_spending_analytics',
+  'unified_transactions',
+  'transaction_graph',
+  'payments_to_others_summary',
+  'store_drilldown',
+  'cashflow_timeseries',
+] as const;
 
 export function CustomerDashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseCustomerTab(searchParams.get('tab'));
   const isDemo = isDemoMode();
+  const queryClient = useQueryClient();
+
+  const invalidateLiveCustomerQueries = useCallback(() => {
+    for (const key of LIVE_CUSTOMER_QUERY_KEYS) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  }, [queryClient]);
+
+  usePaymentStream({
+    enabled: !isDemo,
+    onEvent: invalidateLiveCustomerQueries,
+    onReconnect: invalidateLiveCustomerQueries,
+  });
 
   const analyticsQuery = usePersonalSpendingAnalytics();
   const unifiedLedger = useUnifiedTransactions({ view: 'customer' });
@@ -169,31 +183,7 @@ export function CustomerDashboard() {
         </div>
       )}
 
-      <nav
-        className="no-print flex items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-rule bg-canvas-sunk p-1.5"
-        aria-label="Customer Spending Workspace Tabs"
-      >
-        {WORKSPACE_TABS.map(({ id, label, icon: Icon }) => {
-          const isActive = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(id)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition-all whitespace-nowrap ${
-                isActive
-                  ? 'bg-navy text-white shadow-xs'
-                  : 'text-ink-soft hover:bg-canvas hover:text-ink'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <CustomerTabNav activeTab={activeTab} onSelectTab={setActiveTab} />
 
       {activeTab === 'overview' && (
         <CustomerOverviewTab

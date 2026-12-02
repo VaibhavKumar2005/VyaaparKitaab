@@ -310,7 +310,7 @@ def scrub_sensitive_text(text: str) -> tuple[str, str]:
     # Strip available balance / credit limit so total account wealth is never stored in narrations
     cleaned = _BALANCE_CLAUSE_RE.sub("", cleaned)
     cleaned = " ".join(cleaned.split()).strip(" .,-;|")
-    return cleaned[:320], masked_acc
+    return cleaned[:1000], masked_acc
 
 
 def _resolve_app_name(app_hint: str | None, combined_text: str, sender_id: str | None = None) -> str:
@@ -591,20 +591,38 @@ def parse_upi_alert_payload(
     }
 
 
-def build_automation_templates(token: str, api_base_url: str) -> dict[str, Any]:
+def build_automation_templates(
+    token: str,
+    api_base_url: str,
+    *,
+    lookback_days: int = 2,
+) -> dict[str, Any]:
     """Generate ready-to-copy client-side templates that never share account passwords."""
     clean_base = api_base_url.rstrip("/")
     endpoint = f"{clean_base}/api/v1/banking/upi-bridge/ingest"
+    safe_lookback_days = max(1, min(int(lookback_days), 90))
+    gmail_senders = (
+        "googlepay-noreply@google.com OR "
+        "alerts@paytm.com OR "
+        "no-reply@phonepe.com OR noreply@phonepe.com OR "
+        "alerts@hdfcbank.net OR "
+        "alerts@icicibank.com OR "
+        "alerts@axisbank.com OR "
+        "alerts@sbi.co.in OR cbsalerts.sbi@alerts.sbi.co.in OR onlinesbi@sbi.co.in OR "
+        "bankalerts@kotak.com OR alerts@kotak.com"
+    )
 
     apps_script = (
         f'const VK_WEBHOOK_URL = "{endpoint}";\n'
-        f'const VK_INGEST_TOKEN = "{token}";\n\n'
+        f'const VK_INGEST_TOKEN = "{token}";\n'
+        f"const VK_LOOKBACK_DAYS = {safe_lookback_days};\n\n"
         "function syncUpiAlertsToVyaparKitaab() {\n"
         '  const label = GmailApp.getUserLabelByName("vk_synced") || GmailApp.createLabel("vk_synced");\n'
-        '  const threads = GmailApp.search(\'from:(googlepay-noreply@google.com OR alerts@paytm.com OR alerts@hdfcbank.net OR alerts@icicibank.com OR alerts@axisbank.com) newer_than:2d -label:vk_synced\', 0, 20);\n'
+        f'  const query = `from:({gmail_senders}) newer_than:${{VK_LOOKBACK_DAYS}}d -label:vk_synced`;\n'
+        "  const threads = GmailApp.search(query, 0, 50);\n"
         "  for (const thread of threads) {\n"
         "    for (const msg of thread.getMessages()) {\n"
-        '      const body = (msg.getPlainBody() || "").replace(/\\b\\d{13,18}\\b/g, "XXXX-XXXX").slice(0, 350);\n'
+        '      const body = (msg.getPlainBody() || "").replace(/\\b\\d{13,18}\\b/g, "XXXX-XXXX").slice(0, 800);\n'
         "      const payload = {\n"
         '        source_channel: "gmail_apps_script",\n'
         '        app_package: "gmail_apps_script",\n'
@@ -636,6 +654,7 @@ def build_automation_templates(token: str, api_base_url: str) -> dict[str, Any]:
         "webhook_endpoint": "/api/v1/banking/upi-bridge/ingest",
         "full_webhook_url": endpoint,
         "header_name": "X-Ingest-Token",
+        "lookback_days": safe_lookback_days,
         "supported_packages": [
             "com.google.android.apps.nbu.paisa.user (Google Pay)",
             "net.one97.paytm (Paytm)",
@@ -675,7 +694,12 @@ async def _get_config_record(db: AsyncSession, user_id: uuid.UUID) -> PaymentWeb
     return res.scalar_one_or_none()
 
 
-def _format_bridge_config_response(token: str, meta: dict[str, Any], api_base_url: str) -> dict[str, Any]:
+def _format_bridge_config_response(
+    token: str,
+    meta: dict[str, Any],
+    api_base_url: str,
+    lookback_days: int = 2,
+) -> dict[str, Any]:
     return {
         "status": meta.get("status", "ACTIVE"),
         "ingest_token": token,
@@ -684,7 +708,7 @@ def _format_bridge_config_response(token: str, meta: dict[str, Any], api_base_ur
         "ingest_count": meta.get("ingest_count", 0),
         "last_ingest_at": meta.get("last_ingest_at"),
         "last_app": meta.get("last_app"),
-        "templates": build_automation_templates(token, api_base_url),
+        "templates": build_automation_templates(token, api_base_url, lookback_days=lookback_days),
     }
 
 
@@ -692,6 +716,7 @@ async def get_or_create_bridge_config(
     db: AsyncSession,
     user_id: uuid.UUID | str,
     api_base_url: str = "",
+    lookback_days: int = 2,
 ) -> dict[str, Any]:
     """Return active scoped bridge configuration (recomputing token cleanly from jti)."""
     uid = uuid.UUID(str(user_id)) if not isinstance(user_id, uuid.UUID) else user_id
@@ -745,18 +770,23 @@ async def get_or_create_bridge_config(
                 "ingest_count": meta.get("ingest_count", 0),
                 "last_ingest_at": meta.get("last_ingest_at"),
                 "last_app": meta.get("last_app"),
-                "templates": build_automation_templates("<ROTATE_TOKEN_FIRST>", api_base_url),
+                "templates": build_automation_templates(
+                    "<ROTATE_TOKEN_FIRST>",
+                    api_base_url,
+                    lookback_days=lookback_days,
+                ),
             }
         else:
             token, _ = mint_scoped_ingest_token(uid, jti=jti)
 
-    return _format_bridge_config_response(token, meta, api_base_url)
+    return _format_bridge_config_response(token, meta, api_base_url, lookback_days=lookback_days)
 
 
 async def rotate_bridge_token(
     db: AsyncSession,
     user_id: uuid.UUID | str,
     api_base_url: str = "",
+    lookback_days: int = 2,
 ) -> dict[str, Any]:
     """Rotate active_jti so any previously shared device token stops working immediately."""
     uid = uuid.UUID(str(user_id)) if not isinstance(user_id, uuid.UUID) else user_id
@@ -796,7 +826,7 @@ async def rotate_bridge_token(
         record.status = "ACTIVE"
 
     await db.commit()
-    return _format_bridge_config_response(new_token, meta, api_base_url)
+    return _format_bridge_config_response(new_token, meta, api_base_url, lookback_days=lookback_days)
 
 
 async def verify_bridge_token(db: AsyncSession, token: str) -> uuid.UUID | None:

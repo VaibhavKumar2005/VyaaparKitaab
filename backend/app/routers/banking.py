@@ -342,23 +342,35 @@ class SmsBatchImportPayload(BaseModel):
 @router.get("/upi-bridge/config")
 async def get_upi_bridge_config(
     request: Request,
+    lookback_days: int = Query(default=2, ge=1, le=90),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Return the user's revocable scoped ingest token & copy-paste automation setup."""
     api_base = str(request.base_url).rstrip("/")
-    return await get_or_create_bridge_config(db=db, user_id=user.id, api_base_url=api_base)
+    return await get_or_create_bridge_config(
+        db=db,
+        user_id=user.id,
+        api_base_url=api_base,
+        lookback_days=lookback_days,
+    )
 
 
 @router.post("/upi-bridge/rotate-token")
 async def rotate_upi_bridge_token(
     request: Request,
+    lookback_days: int = Query(default=2, ge=1, le=90),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Rotate the scoped ingest token, immediately invalidating old device automations."""
     api_base = str(request.base_url).rstrip("/")
-    return await rotate_bridge_token(db=db, user_id=user.id, api_base_url=api_base)
+    return await rotate_bridge_token(
+        db=db,
+        user_id=user.id,
+        api_base_url=api_base,
+        lookback_days=lookback_days,
+    )
 
 
 @router.post("/upi-bridge/ingest")

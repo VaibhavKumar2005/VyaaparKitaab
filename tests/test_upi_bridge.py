@@ -149,10 +149,65 @@ def test_parse_google_takeout_gpay_html():
 def test_build_automation_templates_exposes_header_and_apps_script():
     tpl = build_automation_templates("vk_upi_test.sig", "http://localhost:8000")
     assert tpl["header_name"] == "X-Ingest-Token"
+    assert tpl["lookback_days"] == 2
     assert "com.google.android.apps.nbu.paisa.user (Google Pay)" in tpl["supported_packages"]
     assert "net.one97.paytm (Paytm)" in tpl["supported_packages"]
-    assert "UrlFetchApp.fetch" in tpl["gmail_apps_script"]
-    assert "X-Ingest-Token" in tpl["gmail_apps_script"]
+
+    script = tpl["gmail_apps_script"]
+    assert "UrlFetchApp.fetch" in script
+    assert "X-Ingest-Token" in script
+    assert "const VK_LOOKBACK_DAYS = 2;" in script
+    assert "newer_than:${VK_LOOKBACK_DAYS}d" in script
+    assert ".slice(0, 800)" in script
+    for sender in (
+        "googlepay-noreply@google.com",
+        "alerts@paytm.com",
+        "no-reply@phonepe.com",
+        "alerts@sbi.co.in",
+        "cbsalerts.sbi@alerts.sbi.co.in",
+        "bankalerts@kotak.com",
+    ):
+        assert sender in script
+
+    tpl_30d = build_automation_templates("vk_upi_test.sig", "https://api.example.com", lookback_days=30)
+    assert tpl_30d["lookback_days"] == 30
+    assert "const VK_LOOKBACK_DAYS = 30;" in tpl_30d["gmail_apps_script"]
+    assert build_automation_templates("vk_upi_test.sig", "https://api.example.com", lookback_days=365)["lookback_days"] == 90
+
+
+@pytest.mark.parametrize(
+    ("app_package", "title", "message", "expected_app", "expected_type", "expected_amount", "expected_party"),
+    [
+        ("com.google.android.apps.nbu.paisa.user", "Paid ₹1.00", "To Amit Kumar", "Google Pay", "DEBIT", 1.0, "Amit Kumar"),
+        ("com.google.android.apps.nbu.paisa.user", "Paid ₹1 to Chai Point", "", "Google Pay", "DEBIT", 1.0, "Chai Point"),
+        ("com.google.android.apps.nbu.paisa.user", "Blue Tokai", "You paid ₹1.00", "Google Pay", "DEBIT", 1.0, "Blue Tokai"),
+        ("com.phonepe.app", "Paid ₹50 to Tea Stall", "Debited from HDFC Bank XX4821", "PhonePe", "DEBIT", 50.0, "Tea Stall"),
+        ("com.phonepe.app", "Money sent: ₹100", "To Rohan", "PhonePe", "DEBIT", 100.0, "Rohan"),
+        ("com.phonepe.app", "₹1.00 received from Priya", "Credited to SBI", "PhonePe", "CREDIT", 1.0, "Priya"),
+        ("com.phonepe.app", "Chai Point", "Received ₹50", "PhonePe", "CREDIT", 50.0, "Chai Point"),
+    ],
+)
+def test_parse_short_gpay_and_phonepe_android_notifications(
+    app_package: str,
+    title: str,
+    message: str,
+    expected_app: str,
+    expected_type: str,
+    expected_amount: float,
+    expected_party: str,
+):
+    res = parse_upi_alert_payload(
+        app_package=app_package,
+        title=title,
+        message=message,
+        source_channel="android_notification",
+    )
+    assert res["accepted"] is True
+    txn = res["transaction"]
+    assert txn["app"] == expected_app
+    assert txn["type"] == expected_type
+    assert txn["amount"] == expected_amount
+    assert txn["counterparty"] == expected_party
 
 
 class _FakeScalarResult:

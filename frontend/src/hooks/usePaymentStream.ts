@@ -146,9 +146,19 @@ export function usePaymentStream({
                 // 1. Invoke custom callback if provided
                 onEventRef.current?.(streamEvt);
 
-                // 2. Stream-driven cache update for banking income stream
+                // 2. Stream-driven cache update for banking income stream (strictly CREDIT inflows)
                 const amount = Number(parsedData?.amount || 0);
-                if (amount > 0 || eventType === 'bank.credit.received' || eventType === 'payment.captured' || eventType === 'order.paid') {
+                const rawType = String(parsedData?.type || '').toUpperCase();
+                const isDebitEvent =
+                  eventType === 'bank.debit.recorded' || rawType === 'DEBIT';
+                const isCreditEvent =
+                  !isDebitEvent &&
+                  (eventType === 'bank.credit.received' ||
+                    eventType === 'payment.captured' ||
+                    eventType === 'order.paid' ||
+                    (amount > 0 && (rawType === '' || rawType === 'CREDIT')));
+
+                if (isCreditEvent) {
                   queryClient.setQueryData<IncomeStreamResponse>(
                     ['banking_income_stream'],
                     (oldData) => {
@@ -192,7 +202,9 @@ export function usePaymentStream({
                       };
                     }
                   );
+                }
 
+                if (isCreditEvent || isDebitEvent || amount > 0) {
                   // Invalidate related caches so charts and lists update instantly
                   queryClient.invalidateQueries({ queryKey: ['personal_spending'] });
                   queryClient.invalidateQueries({ queryKey: ['banking_income_graph'] });
