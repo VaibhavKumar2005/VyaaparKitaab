@@ -11,8 +11,22 @@ const inputClass =
   'mt-1.5 w-full rounded-md border border-rule bg-canvas-raised px-3.5 py-2.5 text-sm outline-none focus:border-navy';
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const GSTIN_CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const BANK_ACC_RE = /^[0-9]{9,18}$/;
+
+function isValidGstinChecksum(gstin: string): boolean {
+  if (!GSTIN_RE.test(gstin)) return false;
+  const stateNum = Number(gstin.slice(0, 2));
+  if (!((stateNum >= 1 && stateNum <= 38) || stateNum === 97)) return false;
+  let total = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const code = GSTIN_CHARSET.indexOf(gstin[i]) * (i % 2 === 1 ? 2 : 1);
+    total += Math.floor(code / 36) + (code % 36);
+  }
+  const checkIdx = (36 - (total % 36)) % 36;
+  return gstin[14] === GSTIN_CHARSET[checkIdx];
+}
 
 export function RegisterPage() {
   const { register: registerAccount } = useAuth();
@@ -29,7 +43,7 @@ export function RegisterPage() {
   const cleanGstin = gstin.trim().toUpperCase();
   const cleanIfsc = ifsc.trim().toUpperCase();
   const cleanBankAcc = bankAccount.trim().replace(/\s+/g, '');
-  const gstinValid = cleanGstin.length > 0 && GSTIN_RE.test(cleanGstin);
+  const gstinValid = cleanGstin.length > 0 && isValidGstinChecksum(cleanGstin);
   const ifscValid = cleanIfsc.length > 0 && IFSC_RE.test(cleanIfsc);
   const bankValid = cleanBankAcc.length > 0 && BANK_ACC_RE.test(cleanBankAcc);
   const extractedPan = gstinValid ? cleanGstin.slice(2, 12) : null;
@@ -47,7 +61,7 @@ export function RegisterPage() {
   const onSubmit = async (values: RegisterValues) => {
     if (role === 'STORE_OWNER') {
       if (cleanGstin && !gstinValid) {
-        setError('root', { message: 'Enter a valid 15-character GSTIN (e.g. 27AABCU9603R1ZM) or leave it blank.' });
+        setError('root', { message: 'Enter a valid 15-character GSTIN with a valid check digit (e.g. 27AAPFU0939F1ZV) or leave it blank.' });
         return;
       }
       if ((cleanBankAcc || cleanIfsc) && (!bankValid || !ifscValid)) {
@@ -204,7 +218,7 @@ export function RegisterPage() {
                 2. Merchant KYC & Settlement Scheme
               </span>
               <span className="rounded bg-positive-tint px-2 py-0.5 text-[10px] font-bold text-positive">
-                GSTN + Penny-Drop
+                GSTIN Checksum + RBI IFSC
               </span>
             </div>
 

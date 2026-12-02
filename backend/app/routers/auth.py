@@ -336,8 +336,8 @@ async def verify_business_kyc(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_store_owner),
 ):
-    """Verify GSTIN and Settlement Bank Account formats for Merchant Store Owner."""
-    from app.services.kyc import verify_bank_account, verify_gstin
+    """Verify GSTIN and Settlement Bank Account details for Merchant Store Owner."""
+    from app.services.kyc import verify_merchant_kyc
 
     business_result = await db.execute(
         select(Business).where(Business.owner_id == user.id).limit(1)
@@ -348,25 +348,14 @@ async def verify_business_kyc(
             detail="Create a business profile before submitting KYC details",
         )
 
-    gst_result = verify_gstin(payload.gstin)
-    if not gst_result.get("valid"):
-        raise HTTPException(status_code=400, detail=gst_result.get("error"))
-
-    bank_result = verify_bank_account(payload.bank_account, payload.ifsc)
-    if not bank_result.get("valid"):
-        raise HTTPException(status_code=400, detail=bank_result.get("error"))
+    try:
+        result = await verify_merchant_kyc(payload.gstin, payload.bank_account, payload.ifsc)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
     return {
-        "status": "FORMAT_ONLY",
-        "provider": "local_format_validation",
+        **result,
         "owner_id": str(user.id),
-        "checks": {
-            "gstin_format": True,
-            "gstin_live_portal": False,
-            "ifsc_format": True,
-            "penny_drop": "NOT_CHECKED",
-        },
-        "gst_details": gst_result,
-        "bank_settlement": bank_result,
-        "message": "Format validated locally. Live GST registry lookup & Penny-Drop IMPS settlement require third-party verification provider.",
     }

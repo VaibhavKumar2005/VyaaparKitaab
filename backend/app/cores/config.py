@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     SETU_AA_REDIRECT_URL: str = Field(default="http://localhost:5173/app/dashboard")
     SETU_AA_WEBHOOK_SECRET: str = Field(default="")
 
+    # Merchant KYC & Bank Verification Provider ("local", "cashfree", or "setu")
+    KYC_PROVIDER: str = Field(default="local")
+    KYC_IFSC_LIVE_LOOKUP: bool = Field(default=True)
+    KYC_API_BASE_URL: str = Field(default="")
+    KYC_CLIENT_ID: str = Field(default="")
+    KYC_CLIENT_SECRET: str = Field(default="")
+
     # OTP & SMS / Email Verification Provider ("smtp_email", "twilio_verify", "twilio_sms", or "sandbox")
     OTP_PROVIDER: str = Field(default="smtp_email")
     TWILIO_ACCOUNT_SID: str = Field(default="")
@@ -103,6 +110,12 @@ class Settings(BaseSettings):
             )
         if self.BANK_DATA_PROVIDER.strip().lower() == "setu_aa" and not self.SETU_AA_WEBHOOK_SECRET.strip():
             raise ValueError("CRITICAL: SETU_AA_WEBHOOK_SECRET is required when BANK_DATA_PROVIDER='setu_aa' in production")
+        if self.KYC_PROVIDER.strip().lower() in ("cashfree", "setu") and not (
+            self.KYC_CLIENT_ID.strip() and self.KYC_CLIENT_SECRET.strip()
+        ):
+            raise ValueError(
+                "CRITICAL: KYC_CLIENT_ID and KYC_CLIENT_SECRET are required when KYC_PROVIDER is set to cashfree/setu in production"
+            )
 
 
 @lru_cache(maxsize=1)

@@ -253,13 +253,6 @@ class PaymentService:
         if not signature:
             return False
 
-        if settings.ENV.lower() in ("development", "testing") and signature in (
-            "sandbox_valid",
-            "sandbox_webhook_sig",
-            "dummy_signature",
-        ):
-            return True
-
         secret = self.webhook_secret or settings.PAYMENT_WEBHOOK_SECRET
         if secret:
             expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
