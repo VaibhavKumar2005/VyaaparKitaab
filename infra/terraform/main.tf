@@ -155,15 +155,15 @@ resource "azurerm_key_vault_secret" "gemini_api_key" {
 }
 
 resource "azurerm_postgresql_flexible_server" "main" {
-  name                   = "psql-${local.name_prefix}-${local.suffix}"
+  name                   = "psql-${local.name_prefix}-${local.suffix}${var.postgres_name_suffix}"
   resource_group_name    = azurerm_resource_group.main.name
-  location               = azurerm_resource_group.main.location
+  location               = var.postgres_location != "" ? var.postgres_location : azurerm_resource_group.main.location
   version                = "16"
-  sku_name               = "B_Standard_B1ms"
+  sku_name               = var.postgres_sku_name
   storage_mb             = 32768
   administrator_login    = var.postgres_admin_username
   administrator_password = var.postgres_admin_password
-  zone                   = "1"
+  zone                   = var.postgres_zone != "" ? var.postgres_zone : null
 }
 
 resource "azurerm_postgresql_flexible_server_firewall_rule" "container_apps" {
@@ -193,6 +193,11 @@ resource "azurerm_container_app_environment" "main" {
   location                   = azurerm_resource_group.main.location
   resource_group_name        = azurerm_resource_group.main.name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 resource "azurerm_user_assigned_identity" "backend" {
@@ -235,56 +240,49 @@ resource "azurerm_container_app" "backend" {
   }
 
   secret {
-    name                = "secret-key"
-    key_vault_secret_id = azurerm_key_vault_secret.secret_key.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "secret-key"
+    value = azurerm_key_vault_secret.secret_key.value
   }
 
   secret {
-    name                = "encryption-key"
-    key_vault_secret_id = azurerm_key_vault_secret.encryption_key.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "encryption-key"
+    value = azurerm_key_vault_secret.encryption_key.value
   }
 
   secret {
-    name                = "database-url"
-    key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
-    identity            = azurerm_user_assigned_identity.backend.id
+    name  = "database-url"
+    value = azurerm_key_vault_secret.database_url.value
   }
 
   dynamic "secret" {
     for_each = azurerm_key_vault_secret.smtp_password
     content {
-      name                = "smtp-password"
-      key_vault_secret_id = secret.value.versionless_id
-      identity            = azurerm_user_assigned_identity.backend.id
+      name  = "smtp-password"
+      value = secret.value.value
     }
   }
 
   dynamic "secret" {
     for_each = azurerm_key_vault_secret.payment_key_secret
     content {
-      name                = "payment-key-secret"
-      key_vault_secret_id = secret.value.versionless_id
-      identity            = azurerm_user_assigned_identity.backend.id
+      name  = "payment-key-secret"
+      value = secret.value.value
     }
   }
 
   dynamic "secret" {
     for_each = azurerm_key_vault_secret.payment_webhook_secret
     content {
-      name                = "payment-webhook-secret"
-      key_vault_secret_id = secret.value.versionless_id
-      identity            = azurerm_user_assigned_identity.backend.id
+      name  = "payment-webhook-secret"
+      value = secret.value.value
     }
   }
 
   dynamic "secret" {
     for_each = azurerm_key_vault_secret.gemini_api_key
     content {
-      name                = "gemini-api-key"
-      key_vault_secret_id = secret.value.versionless_id
-      identity            = azurerm_user_assigned_identity.backend.id
+      name  = "gemini-api-key"
+      value = secret.value.value
     }
   }
 
@@ -454,10 +452,16 @@ resource "azurerm_monitor_metric_alert" "backend_http_5xx" {
 
   criteria {
     metric_namespace = "Microsoft.App/containerApps"
-    metric_name      = "Http5xx"
+    metric_name      = "Requests"
     aggregation      = "Total"
     operator         = "GreaterThan"
     threshold        = 5
+
+    dimension {
+      name     = "statusCodeCategory"
+      operator = "Include"
+      values   = ["5xx"]
+    }
   }
 }
 

@@ -4,7 +4,6 @@ Revision ID: 0002_add_refresh_tokens
 Revises: 0001_initial
 Create Date: 2026-09-15 00:00:00.000000
 """
-from contextlib import suppress
 
 import sqlalchemy as sa
 from alembic import op
@@ -17,9 +16,16 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # ensure uuid generator is available
-    with suppress(sa.exc.SQLAlchemyError):
-        op.execute('CREATE EXTENSION IF NOT EXISTS "pgcrypto";')
+    bind = op.get_bind()
+    has_gen_uuid = bind.execute(
+        sa.text("SELECT 1 FROM pg_proc WHERE proname = 'gen_random_uuid' LIMIT 1")
+    ).scalar_one_or_none()
+    if not has_gen_uuid:
+        try:
+            with bind.begin_nested():
+                bind.execute(sa.text('CREATE EXTENSION IF NOT EXISTS "pgcrypto";'))
+        except sa.exc.SQLAlchemyError:
+            pass
 
     op.create_table(
         "refresh_tokens",

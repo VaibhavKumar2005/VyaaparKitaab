@@ -170,3 +170,27 @@ variable "min_replicas" {
   type        = number
   default     = 1
 }
+
+variable "postgres_location" {
+  description = "Azure region for PostgreSQL Flexible Server (defaults to var.location when empty)."
+  type        = string
+  default     = ""
+}
+
+variable "postgres_sku_name" {
+  description = "SKU for PostgreSQL Flexible Server (B_Standard_B1ms keeps FinOps baseline minimal)."
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
+variable "postgres_zone" {
+  description = "Optional availability zone for PostgreSQL Flexible Server (empty lets Azure select any available zone)."
+  type        = string
+  default     = ""
+}
+
+variable "postgres_name_suffix" {
+  description = "Optional suffix appended to the PostgreSQL Flexible Server name when avoiding regional DNS tombstones."
+  type        = string
+  default     = ""
+}
