@@ -10,4 +10,5 @@ This module implements the **AI/ML Demand Forecasting & Cash-Flow Analytics Engi
 - **SKU-Level Stockout & Reorder Recommendations**: Computes daily unit velocity, days-to-stockout, recommended reorder quantity, and urgency tier (`CRITICAL`, `WARNING`, `HEALTHY`).
 - **Live API Endpoint**: Exposed at `GET /api/v1/ai/forecast` and rendered in the Merchant Store Dashboard (`StoreDashboard.tsx`).
 - **Google Colab Pro Training & Benchmarking Notebook**: See `AI/VyaparKitaab_Colab_Pro_Training.ipynb` for dataset inspection (`indian_kirana_transactions.csv` & `real_gpay_and_bank_statement.csv`), brand-free holdout classification Macro-F1 and measured latency evaluation, chronological time-series cross-comparison, and KMeans + PCA payee clustering.
+- **Handwritten Bill OCR Training & Evaluation**: See `AI/handwriting_ocr_training.py` and `AI/VyaparKitaab_Handwriting_OCR_Colab.ipynb` for synthetic & real-photo kirana parcha generation, CER/WER & Total-Amount exact-match benchmarking against `backend/app/services/ocr.py`, `microsoft/trocr-base-handwritten` GPU fine-tuning, and optional `OCR_CUSTOM_MODEL_URL` serving.
 

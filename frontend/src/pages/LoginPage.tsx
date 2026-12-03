@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Store, Smartphone, ShieldCheck, CheckCircle2, ArrowRight, Mail } from 'lucide-react';
@@ -13,6 +13,12 @@ const inputClass =
 export function LoginPage() {
   const { login, customerOtpLogin, enableDemo, enableCustomerDemo } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFrom = (location.state as { from?: string } | null)?.from;
+  const safeRedirect =
+    typeof rawFrom === 'string' && rawFrom.startsWith('/') && !rawFrom.startsWith('//') && rawFrom !== '/login'
+      ? rawFrom
+      : null;
 
   // Tab state: 'BUSINESS' or 'CUSTOMER'
   const [activeTab, setActiveTab] = useState<'BUSINESS' | 'CUSTOMER'>('BUSINESS');
@@ -53,7 +59,7 @@ export function LoginPage() {
   const onBusinessSubmit = async (values: LoginValues) => {
     try {
       await login(values.email, values.password);
-      navigate('/app/dashboard');
+      navigate(safeRedirect ?? '/app/dashboard');
     } catch (err) {
       setError('root', { message: err instanceof Error ? err.message : 'Unable to sign in' });
     }
@@ -115,7 +121,7 @@ export function LoginPage() {
     const boundTarget = customerEmail.trim() || customerPhone.trim();
     try {
       await customerOtpLogin(boundTarget, otpValue);
-      navigate('/portal/bills');
+      navigate(safeRedirect ?? '/portal/bills');
     } catch (err) {
       setOtpError(err instanceof Error ? err.message : 'Invalid or expired OTP');
     }

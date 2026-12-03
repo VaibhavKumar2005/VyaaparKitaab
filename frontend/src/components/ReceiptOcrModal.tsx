@@ -19,6 +19,7 @@ export type OcrMode = (typeof OCR_MODE_OPTIONS)[number]['id'];
 
 export function getOcrCapabilityStatusText(caps?: OcrCapabilities): string | null {
   if (!caps) return null;
+  if (caps.custom_handwriting_model_ready) return 'Custom TrOCR + Handwriting AI Ready';
   if (caps.handwriting_vision_ready) return 'Hindi Handwriting AI Ready';
   if (caps.hindi_offline_ready) return 'Offline Hindi (hin+eng) Ready';
   return 'Local Tesseract (English) · Add tesseract-ocr-hin or GEMINI_API_KEY for Hindi';

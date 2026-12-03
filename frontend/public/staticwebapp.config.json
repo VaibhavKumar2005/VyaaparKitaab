@@ -1,7 +1,18 @@
 {
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/assets/*", "/*.svg", "/*.png", "/*.ico", "/*.css", "/*.js"]
+    "exclude": [
+      "/assets/*",
+      "/*.svg",
+      "/*.png",
+      "/*.ico",
+      "/*.css",
+      "/*.js",
+      "/*.webmanifest"
+    ]
+  },
+  "mimeTypes": {
+    ".webmanifest": "application/manifest+json"
   },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",

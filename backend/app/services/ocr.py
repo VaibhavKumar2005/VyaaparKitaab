@@ -10,6 +10,13 @@ import httpx
 from fastapi import HTTPException, status
 
 from app.cores.config import settings
+from app.services.invoice_parser import parse_marketplace_receipt_text
+from app.services.ocr_handwriting import (
+    clean_handwritten_ocr_text,
+    extract_handwriting_crops,
+    extract_with_custom_model,
+    score_receipt_ocr_candidate,
+)
 from app.services.statement_importer import _extract_text_from_pdf_bytes
 
 logger = logging.getLogger(__name__)
@@ -32,7 +39,12 @@ _GEMINI_RECEIPT_PROMPT = (
     "- Keep Bill/Invoice No, Date, and GSTIN if present.\n"
     "- Put each item on its own line formatted as: <Item Name & Qty> ₹<Amount>\n"
     "- Put the final total clearly formatted as: Total: ₹<Amount>\n"
-    "- Convert any Devanagari digits (०-९) into standard digits (0-9).\n"
+    "- Convert any Devanagari digits (०-९) into standard digits (0-9) and `100/-` into `₹100.00`.\n"
+    "- Few-shot examples:\n"
+    "  * `शर्मा किराना / बिल 14 / आटा 5kg 220/- / चीनी 2kg 90/- / कुल ३१०` -> "
+    "`शर्मा किराना\\nBill No: 14\\nआटा 5kg ₹220.00\\nचीनी 2kg ₹90.00\\nTotal: ₹310.00`\n"
+    "  * `Chini 1kg 48 / Chai patti 120 / Total Rs 168` -> "
+    "`Kirana Parcha\\nChini 1kg ₹48.00\\nChai patti ₹120.00\\nTotal: ₹168.00`\n"
     "- Output only the transcribed receipt text without markdown fences or commentary."
 )
 
@@ -58,13 +70,14 @@ def _resolve_tesseract_lang(requested_lang: str | None) -> str:
 
 
 def get_ocr_capabilities() -> dict[str, Any]:
-    """Reports honest runtime OCR capabilities (offline Hindi Tesseract vs. Gemini Handwriting Vision)."""
+    """Reports honest runtime OCR capabilities (offline Hindi Tesseract, Gemini Vision, or custom TrOCR/Donut)."""
     installed = _get_installed_tesseract_langs()
     return {
         "tesseract_available": bool(shutil.which("tesseract")),
         "installed_languages": installed,
         "hindi_offline_ready": "hin" in installed,
         "handwriting_vision_ready": bool((settings.GEMINI_API_KEY or "").strip()),
+        "custom_handwriting_model_ready": bool((settings.OCR_CUSTOM_MODEL_URL or "").strip()),
         "supported_modes": ["auto", "eng", "hin", "handwriting"],
     }
 
@@ -206,21 +219,50 @@ def extract_invoice_text(
         ) from exc
 
     norm_lang = (lang or settings.OCR_DEFAULT_LANG or "auto").strip().lower()
+    if handwriting and (settings.OCR_CUSTOM_MODEL_URL or "").strip():
+        custom_text = extract_with_custom_model(
+            image_bytes,
+            content_type or "image/jpeg",
+            norm_lang,
+            handwriting,
+        )
+        if custom_text:
+            return custom_text
+
     if (handwriting or norm_lang in ("hin", "hi", "hindi", "hin+eng", "eng+hin")) and (settings.GEMINI_API_KEY or "").strip():
         vision_text = _extract_with_gemini_vision(image_bytes, content_type or "image/jpeg", norm_lang, handwriting)
         if vision_text:
-            return vision_text
+            return clean_handwritten_ocr_text(vision_text) if handwriting else vision_text
 
     try:
         import pytesseract
 
         tess_lang = _resolve_tesseract_lang(norm_lang)
-        psm_sequence = ("--oem 3 --psm 6", "--oem 3 --psm 11", "--oem 3 --psm 4") if handwriting else ("--oem 3 --psm 6", "--oem 3 --psm 4")
-        text = ""
-        for cfg in psm_sequence:
-            text = pytesseract.image_to_string(ocr_image, lang=tess_lang, config=cfg)
-            if text.strip():
-                break
+        if handwriting:
+            psm_sequence = ("--oem 3 --psm 6", "--oem 3 --psm 11", "--oem 3 --psm 4")
+            candidates: list[str] = []
+            for cfg in psm_sequence:
+                cand = pytesseract.image_to_string(ocr_image, lang=tess_lang, config=cfg)
+                if cand.strip():
+                    candidates.append(cand.strip())
+            text = max(candidates, key=score_receipt_ocr_candidate) if candidates else ""
+
+            if text:
+                parsed = parse_marketplace_receipt_text(clean_handwritten_ocr_text(text))
+                if not parsed.get("amount"):
+                    crop_lines: list[str] = []
+                    for crop in extract_handwriting_crops(ocr_image):
+                        crop_txt = pytesseract.image_to_string(crop, lang=tess_lang, config="--oem 3 --psm 6").strip()
+                        if crop_txt:
+                            crop_lines.append(crop_txt)
+                    if crop_lines:
+                        text = f"{text}\n" + "\n".join(crop_lines)
+        else:
+            text = ""
+            for cfg in ("--oem 3 --psm 6", "--oem 3 --psm 4"):
+                text = pytesseract.image_to_string(ocr_image, lang=tess_lang, config=cfg)
+                if text.strip():
+                    break
     except ImportError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -232,7 +274,7 @@ def extract_invoice_text(
             detail="OCR engine is not available on the server",
         ) from exc
 
-    cleaned_text = text.strip()
+    cleaned_text = clean_handwritten_ocr_text(text) if handwriting else text.strip()
     if not cleaned_text:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

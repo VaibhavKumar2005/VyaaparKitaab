@@ -745,6 +745,7 @@ export interface OcrCapabilities {
   installed_languages: string[];
   hindi_offline_ready: boolean;
   handwriting_vision_ready: boolean;
+  custom_handwriting_model_ready?: boolean;
   supported_modes: string[];
 }
 

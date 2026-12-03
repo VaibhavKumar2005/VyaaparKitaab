@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f3d7a"/>
+  <rect x="40" y="40" width="432" height="432" rx="88" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="8"/>
+  <text x="256" y="295" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="210" font-weight="800" fill="#ffffff">VK</text>
+  <rect x="116" y="374" width="280" height="24" rx="12" fill="#10b981"/>
+</svg>

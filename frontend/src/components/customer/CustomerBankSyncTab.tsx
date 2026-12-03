@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
+  ClipboardPaste,
+  Download,
   MessageSquareText,
   Radio,
+  Share2,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -35,9 +39,19 @@ export function CustomerBankSyncTab({ onOpenWebhookBridge }: CustomerBankSyncTab
   const [smsResult, setSmsResult] = useState<SmsBatchImportResult | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
 
-  const runSmsAction = (dryRun: boolean) => {
-    const trimmed = smsDraft.trim();
+  useEffect(() => {
+    const handler = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const runSmsAction = (dryRun: boolean, overrideText?: string) => {
+    const trimmed = (overrideText ?? smsDraft).trim();
     if (!trimmed) {
       setErrorMsg('Paste one or more Indian bank or UPI SMS alerts first.');
       return;
@@ -67,8 +81,63 @@ export function CustomerBankSyncTab({ onOpenWebhookBridge }: CustomerBankSyncTab
     );
   };
 
+  const handlePasteClipboardScrub = async () => {
+    setErrorMsg(null);
+    setStatusBanner(null);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setErrorMsg('Clipboard is empty. Copy a bank or UPI SMS alert first.');
+        return;
+      }
+      setSmsDraft(text.trim());
+      runSmsAction(true, text.trim());
+    } catch {
+      setErrorMsg('Clipboard permission blocked by browser. Paste the SMS alert directly below.');
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* 1-Tap Zero-Setup Phone Share & PWA Capture Bar */}
+      <section className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-2.5">
+          <div className="rounded-lg bg-emerald-600 p-2 text-white shrink-0">
+            <Share2 className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-emerald-950">
+              1-Tap Phone Share Sync (Zero Script / Macro Setup)
+            </h2>
+            <p className="mt-0.5 text-xs text-emerald-900/90">
+              Install VyaparKitaab on Android Chrome, then tap <strong>Share → VyaparKitaab</strong>{' '}
+              on any GPay/PhonePe receipt, screenshot, or bank SMS to scrub &amp; save in 1 tap.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {installPrompt && (
+            <button
+              type="button"
+              onClick={() => {
+                void installPrompt.prompt().finally(() => setInstallPrompt(null));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Install App</span>
+            </button>
+          )}
+          <Link
+            to="/share-target"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>Open 1-Tap Capture</span>
+          </Link>
+        </div>
+      </section>
+
       {/* Inline Zero-Leak Bank / UPI SMS Scrubber */}
       <section className="rounded-xl border border-rule bg-canvas-raised p-5 shadow-sm space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -88,19 +157,29 @@ export function CustomerBankSyncTab({ onOpenWebhookBridge }: CustomerBankSyncTab
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSmsDraft(SAMPLE_BANK_SMS_BATCH);
-              setErrorMsg(null);
-              setSmsResult(null);
-              setStatusBanner(null);
-            }}
-            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-rule bg-canvas px-3 py-1.5 text-xs font-semibold text-navy hover:bg-canvas-sunk shrink-0"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Load Sample SMS</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handlePasteClipboardScrub()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-navy/30 bg-navy-tint px-3 py-1.5 text-xs font-semibold text-navy hover:bg-navy hover:text-white"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              <span>Paste &amp; Scrub Clipboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSmsDraft(SAMPLE_BANK_SMS_BATCH);
+                setErrorMsg(null);
+                setSmsResult(null);
+                setStatusBanner(null);
+              }}
+              className="inline-flex items-center gap-1.5 self-start rounded-lg border border-rule bg-canvas px-3 py-1.5 text-xs font-semibold text-navy hover:bg-canvas-sunk shrink-0"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Load Sample SMS</span>
+            </button>
+          </div>
         </div>
 
         <textarea

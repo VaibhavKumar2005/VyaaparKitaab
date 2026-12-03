@@ -68,9 +68,12 @@ class Settings(BaseSettings):
     # OCR & Handwritten Hindi Receipt Configuration
     # Offline Tesseract uses "hin+eng" (when tesseract-ocr-hin is installed).
     # Optional GEMINI_API_KEY enables Gemini Vision for handwritten Hindi kacha parchas.
+    # Optional OCR_CUSTOM_MODEL_URL points to a Colab/HuggingFace TrOCR/Donut inference service.
     OCR_DEFAULT_LANG: str = Field(default="auto")
     GEMINI_API_KEY: str = Field(default="")
     OCR_GEMINI_MODEL: str = Field(default="gemini-2.5-flash")
+    OCR_CUSTOM_MODEL_URL: str = Field(default="")
+    OCR_CUSTOM_MODEL_TOKEN: str = Field(default="")
 
     # Optional Production Error Monitoring (Sentry Cloud or self-hosted GlitchTip DSN)
     SENTRY_DSN: str = Field(default="")

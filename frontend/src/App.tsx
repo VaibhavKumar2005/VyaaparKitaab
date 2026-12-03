@@ -34,6 +34,9 @@ const CustomerBillsPage = lazy(() =>
 const CustomerDashboard = lazy(() =>
   import('./pages/CustomerDashboard').then((m) => ({ default: m.CustomerDashboard }))
 );
+const ShareTargetPage = lazy(() =>
+  import('./pages/ShareTargetPage').then((m) => ({ default: m.ShareTargetPage }))
+);
 
 export default function App() {
   return (
@@ -42,6 +45,14 @@ export default function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route
+          path="/share-target"
+          element={
+            <ProtectedRoute>
+              <ShareTargetPage />
+            </ProtectedRoute>
+          }
+        />
 
         {/* Store Owner Application (Full financial ledger & operations) */}
         <Route
