@@ -367,6 +367,16 @@ async def test_final_hardening_patch_cors_jwt_email_cookie_path_and_logout_revoc
         allow_methods = preflight.headers.get("access-control-allow-methods", "")
         assert "PATCH" in allow_methods
 
+        sse_preflight = await client.options(
+            "/api/v1/streams/payments",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "Accept, Authorization, Cache-Control, Last-Event-ID",
+            },
+        )
+        assert sse_preflight.status_code == 200
+
         reg_res = await client.post(
             "/api/v1/auth/register",
             json={

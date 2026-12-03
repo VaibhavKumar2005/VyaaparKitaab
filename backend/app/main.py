@@ -101,7 +101,16 @@ app.add_middleware(
     allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Ingest-Token", "X-Razorpay-Signature", "X-Setu-Signature"],
+    allow_headers=[
+        "Accept",
+        "Authorization",
+        "Cache-Control",
+        "Content-Type",
+        "Last-Event-ID",
+        "X-Ingest-Token",
+        "X-Razorpay-Signature",
+        "X-Setu-Signature",
+    ],
 )
 
 if (FRONTEND_DIST_DIR / "assets").exists():
