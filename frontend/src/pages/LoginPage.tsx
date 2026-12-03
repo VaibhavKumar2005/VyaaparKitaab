@@ -22,6 +22,10 @@ export function LoginPage() {
 
   // Tab state: 'BUSINESS' or 'CUSTOMER'
   const [activeTab, setActiveTab] = useState<'BUSINESS' | 'CUSTOMER'>('BUSINESS');
+  const [customerAuthMethod, setCustomerAuthMethod] = useState<'PASSWORD' | 'OTP'>('PASSWORD');
+  const [custLoginEmail, setCustLoginEmail] = useState('');
+  const [custLoginPassword, setCustLoginPassword] = useState('');
+  const [custLoginLoading, setCustLoginLoading] = useState(false);
 
   // Customer OTP state
   const [customerPhone, setCustomerPhone] = useState('');
@@ -38,7 +42,11 @@ export function LoginPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) {
-          setSmtpConfigured(Boolean(d.smtp_configured));
+          const isSmtp = Boolean(d.smtp_configured);
+          setSmtpConfigured(isSmtp);
+          if (isSmtp) {
+            setCustomerAuthMethod('OTP');
+          }
         }
       })
       .catch(() => {});
@@ -108,6 +116,25 @@ export function LoginPage() {
       setOtpError(err instanceof Error ? err.message : 'Unable to send OTP');
     } finally {
       setIsSendingOtp(false);
+    }
+  };
+
+  const handleCustomerPasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = custLoginEmail.trim();
+    if (!cleanEmail || !custLoginPassword) {
+      setOtpError('Enter your registered email and password.');
+      return;
+    }
+    setOtpError(null);
+    setCustLoginLoading(true);
+    try {
+      await login(cleanEmail, custLoginPassword);
+      navigate(safeRedirect ?? '/portal/bills');
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : 'Unable to sign in');
+    } finally {
+      setCustLoginLoading(false);
     }
   };
 
@@ -184,26 +211,28 @@ export function LoginPage() {
             <p className="text-ink-soft">
               Merchant portal manages complete bahi-khata, customer balances, inventory wholesale costs, and tax bills.
             </p>
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await login('demo@vyapaarkitaab.in', 'Password123!');
-                  navigate('/app/dashboard');
-                } catch (err) {
-                  setError('root', {
-                    message:
-                      err instanceof Error
-                        ? `${err.message} — use "Launch Mock Demo Mode" below for offline sandbox testing.`
-                        : 'Unable to reach live backend.',
-                  });
-                }
-              }}
-              className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md bg-navy px-3 py-2 text-xs font-semibold text-white hover:bg-navy-dark transition-colors"
-            >
-              <span>⚡ 1-Click Live Login (Sharma Kirana Store - Real Database)</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            {import.meta.env.DEV && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await login('demo@vyapaarkitaab.in', 'Password123!');
+                    navigate('/app/dashboard');
+                  } catch (err) {
+                    setError('root', {
+                      message:
+                        err instanceof Error
+                          ? `${err.message} — use "Launch Mock Demo Mode" below for offline sandbox testing.`
+                          : 'Unable to reach live backend.',
+                    });
+                  }
+                }}
+                className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md bg-navy px-3 py-2 text-xs font-semibold text-white hover:bg-navy-dark transition-colors"
+              >
+                <span>⚡ 1-Click Live Login (Sharma Kirana Store - Real Database)</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
             <div className="flex items-center justify-between pt-1">
               <span className="text-[11px] text-ink-soft">Need offline sandbox testing?</span>
               <button
@@ -243,20 +272,20 @@ export function LoginPage() {
           </form>
         </div>
       ) : (
-        /* 2. CUSTOMER LOGIN TAB (Universal Indian Phone + OTP Login) */
+        /* 2. CUSTOMER LOGIN TAB (Email/Password + Optional Phone/Email OTP Login) */
         <div key="customer-login" className="mt-5 space-y-4">
           <div className="rounded-lg border border-rule bg-canvas-raised p-4 text-xs space-y-2">
             <div className="flex items-center justify-between font-semibold text-navy">
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-positive" />
-                Zero-Friction Phone OTP
+                Customer Passbook Login
               </span>
               <span className="rounded bg-navy-tint px-2 py-0.5 text-[10px] text-navy font-bold">
-                Customer Passbook
+                Private &amp; RLS Isolated
               </span>
             </div>
             <p className="text-ink-soft">
-              No complex KYC required for customers. Enter your mobile number to view your bills, payment receipts, and clear dues via UPI.
+              Sign in with your email and password or verify with a 6-digit OTP to view bills, UPI alerts, and receipts.
             </p>
             <button
               type="button"
@@ -266,11 +295,80 @@ export function LoginPage() {
               }}
               className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md bg-positive px-3 py-2 text-xs font-semibold text-white hover:bg-positive/90 transition-colors"
             >
-              <span>⚡ 1-Click Customer Access (Ramesh Kumar)</span>
+              <span>⚡ 1-Click Customer Demo Sandbox (Ramesh Kumar)</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-rule bg-canvas-sunk p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setCustomerAuthMethod('PASSWORD');
+                setOtpError(null);
+              }}
+              className={`rounded-md py-1.5 transition-colors ${
+                customerAuthMethod === 'PASSWORD'
+                  ? 'bg-canvas-raised text-navy shadow-xs'
+                  : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              Email &amp; Password
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCustomerAuthMethod('OTP');
+                setOtpError(null);
+              }}
+              className={`rounded-md py-1.5 transition-colors ${
+                customerAuthMethod === 'OTP'
+                  ? 'bg-canvas-raised text-navy shadow-xs'
+                  : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              6-Digit OTP {smtpConfigured ? '(Email Ready)' : ''}
+            </button>
+          </div>
+
+          {customerAuthMethod === 'PASSWORD' ? (
+            <form key="cust-pass-form" onSubmit={handleCustomerPasswordLogin} className="space-y-4">
+              <div>
+                <label htmlFor="custLoginEmail" className="text-sm font-medium">Customer Email</label>
+                <input
+                  id="custLoginEmail"
+                  type="email"
+                  autoComplete="email"
+                  value={custLoginEmail}
+                  onChange={(e) => setCustLoginEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="custLoginPassword" className="text-sm font-medium">Password</label>
+                <input
+                  id="custLoginPassword"
+                  type="password"
+                  autoComplete="current-password"
+                  value={custLoginPassword}
+                  onChange={(e) => setCustLoginPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className={inputClass}
+                />
+              </div>
+              {otpError && (
+                <p role="alert" className="rounded-md bg-due-tint p-2.5 text-xs text-due">{otpError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={custLoginLoading}
+                className="w-full rounded-md bg-navy px-4 py-2.5 font-semibold text-white hover:bg-navy-dark disabled:opacity-60 text-sm"
+              >
+                {custLoginLoading ? 'Signing in…' : 'Sign in to Customer Passbook'}
+              </button>
+            </form>
+          ) : (
           <form key="cust-form" onSubmit={handleVerifyCustomerOtp} className="space-y-4">
             <div>
               <label htmlFor="phone" className="text-sm font-medium">Customer Mobile Number</label>
@@ -367,6 +465,7 @@ export function LoginPage() {
               <p className="rounded-md bg-due-tint p-2 text-xs text-due">{otpError}</p>
             )}
           </form>
+          )}
         </div>
       )}
 
