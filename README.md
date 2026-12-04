@@ -287,15 +287,7 @@ bash scripts/run_e2e.sh
 
 ---
 
-## ☁️ Cloud Deployment
-
-### Option 1 — Render 1-Click Blueprint ([`render.yaml`](render.yaml))
-Connect this repository in the Render Dashboard as a **Blueprint**. Render provisions:
-1. Managed PostgreSQL (`vyaaparkitaab-db`).
-2. Dockerized FastAPI web service (`vyaaparkitaab-api`) with Tesseract OCR pre-installed and `/api/v1/health` checks.
-3. Static React + Vite frontend (`vyaaparkitaab-web`) with automatic `/api/*` reverse proxy rules.
-
-### Option 2 — Microsoft Azure (`infra/terraform` + [`scripts/deploy_azure.sh`](scripts/deploy_azure.sh))
+## ☁️ Cloud Deployment — Microsoft Azure (`infra/terraform` + [`scripts/deploy_azure.sh`](scripts/deploy_azure.sh))
 Provisions Azure Container Registry, Azure Database for PostgreSQL Flexible Server, Azure Container Apps, and Azure Static Web Apps via Terraform:
 
 ```bash
@@ -337,9 +329,8 @@ VyaaparKitaab/
 ├── infra/                         # Azure Terraform bootstrap & infrastructure definitions
 ├── report_screenshots/            # Verified UI & API documentation screenshots
 ├── scripts/                       # run_e2e.sh, e2e_live_check.py, run_live_stack.sh, check_live_readiness.py, deploy_azure.sh
-├── tests/                         # 17 pytest modules (97 tests covering security, RLS, SMS, time-series, payments, OCR)
+├── tests/                         # 18 pytest modules (116 tests covering security, RLS, SMS, time-series, payments, OCR)
 ├── docker-compose.yml             # Local full-stack Docker Compose
-├── render.yaml                    # Render 1-click full-stack Blueprint
 └── .env.example                   # Documented environment template
 ```
 
@@ -365,9 +356,9 @@ VyaaparKitaab/
 
 ### Phase 3 — Cloud Deployment & Reliability
 - [x] Docker + Docker Compose full-stack setup
-- [x] Render Blueprint (`render.yaml`) & Azure IaC deployment (`infra/terraform`, `scripts/deploy_azure.sh`)
+- [x] Azure IaC & CI/CD deployment (`infra/terraform`, `scripts/deploy_azure.sh`)
 - [x] Cross-replica PostgreSQL `LISTEN`/`NOTIFY` SSE event bus & optional Sentry monitoring
-- [x] Automated 97-test pytest suite + 28-check live E2E verification
+- [x] Automated 116-test pytest suite + live Azure HTTPS & browser verification
 
 ### Phase 4 — Next Milestones
 - [ ] Native Android companion app with on-device SMS filtering

@@ -102,7 +102,7 @@ def main() -> int:
     _status_line(
         "OK" if enc_set else ("WARN" if is_prod else "OPTIONAL"),
         "ENCRYPTION_KEY",
-        "set" if enc_set else "unset (required for stable production PII encryption; auto-generated on Render)",
+        "set" if enc_set else "unset (required for stable production PII encryption)",
     )
 
     origins = cfg.ALLOWED_ORIGINS
